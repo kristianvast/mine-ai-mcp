@@ -25,6 +25,10 @@ export interface HostOptions {
   readonly version: string;
   readonly connectTimeoutMs: number;
   readonly debugExecuteJavaScript: boolean;
+  /** Where debug programs find saved scripts by name, searched in order. */
+  readonly scriptDirs: readonly string[];
+  /** Enables view_screenshot and keeps its latest pictures here. */
+  readonly screenshotDir?: string;
   /** Slow the bot and stop it sprinting while an item is in use, as the vanilla client does. */
   readonly vanillaItemUseMovement: boolean;
   /** Defaults to true; false retains the SDK's previous output-schema representation. */
@@ -51,6 +55,8 @@ export function parseHostOptions(args: readonly string[] = process.argv.slice(2)
       version: { type: "string", default: "1.21.4" },
       "connect-timeout-ms": { type: "string", default: "45000" },
       "debug-execute-javascript": { type: "boolean", default: false },
+      "script-dir": { type: "string", multiple: true, default: [] },
+      "screenshot-dir": { type: "string" },
       "vanilla-item-use-movement": { type: "boolean", default: false },
       "inline-output-schemas": { type: "boolean", default: false },
       "data-root": { type: "string", default: DEFAULT_DATA_ROOT },
@@ -80,6 +86,8 @@ export function parseHostOptions(args: readonly string[] = process.argv.slice(2)
     version: values.version,
     connectTimeoutMs: positiveInteger("--connect-timeout-ms", values["connect-timeout-ms"]),
     debugExecuteJavaScript: values["debug-execute-javascript"],
+    scriptDirs: values["script-dir"].map((dir) => path.resolve(dir)),
+    ...(values["screenshot-dir"] !== undefined && { screenshotDir: path.resolve(values["screenshot-dir"]) }),
     vanillaItemUseMovement: values["vanilla-item-use-movement"],
     outputSchemaReferences: !values["inline-output-schemas"],
     botData: {

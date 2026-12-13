@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { craftingBot, craftingRegistry as registry } from "../test-support/crafting.js";
+import { botFixture } from "../test-support/bot.js";
+import { recipes263, registry263 } from "../test-support/paper-crafting.js";
 import { planCraftingFromInventory } from "./craft-plan.js";
 
 test("turns Mineflayer recipes into stable recursive steps and readable trees", () => {
@@ -83,4 +85,20 @@ test("reserves one shared inventory before declaring a batch ready", () => {
 
   assert.equal(preparation.kind, "missing_materials");
   assert.deepEqual(preparation.plan.missingMaterials, [{ item: "oak_log", count: 1 }]);
+});
+
+test("26.3 can make a table from mixed carried planks instead of requesting poplar", () => {
+  const oak = registry263.itemsByName.oak_planks!;
+  const birch = registry263.itemsByName.birch_planks!;
+  const table = registry263.itemsByName.crafting_table!;
+  const bot = botFixture({
+    items: [{ ...oak, type: oak.id, count: 2 }, { ...birch, type: birch.id, count: 2 }],
+  }, { registry: registry263, recipesAll: (item: number) => recipes263.find(item, null) });
+  const plan = planCraftingFromInventory(bot, [{ ...table, count: 1 }]);
+  assert.equal(plan.kind, "ready");
+  assert.deepEqual(plan.plan.requiredMaterials, [{ item: birch.name, count: 2 }, { item: oak.name, count: 2 }]);
+  assert.deepEqual(
+    plan.applications[0]?.recipe.inShape.flat().map(({ id }) => id).sort(),
+    [oak.id, oak.id, birch.id, birch.id].sort(),
+  );
 });

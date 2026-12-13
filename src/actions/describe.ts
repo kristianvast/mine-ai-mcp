@@ -19,6 +19,8 @@ export interface ActionToolDescription {
   readonly inputSchema: z.ZodObject;
   /** Present only when a host is started with debug actions explicitly enabled. */
   readonly debugOnly: boolean;
+  /** Present only when a host is started with a screenshot directory. */
+  readonly screenshotsOnly: boolean;
   readonly foreground: boolean;
 }
 
@@ -28,12 +30,13 @@ export interface ActionToolDescription {
  */
 export function describeActionTools(): readonly ActionToolDescription[] {
   return Object.freeze([
-    ...ACTION_CATALOG.map(({ name, description, inputSchema, foreground, debugOnly }) => ({
+    ...ACTION_CATALOG.map(({ name, description, inputSchema, foreground, debugOnly, screenshotsOnly }) => ({
       name,
       description,
       // A foreground action is submitted asynchronously, so its published input carries the submission metadata.
       inputSchema: foreground ? inputSchema.safeExtend(submissionMetadataSchema.shape) : inputSchema,
       debugOnly,
+      screenshotsOnly,
       foreground,
     })),
     asyncTool("cancel_foreground_action", CANCEL_ACTION_DESCRIPTION, cancelActionInputSchema),
@@ -42,5 +45,5 @@ export function describeActionTools(): readonly ActionToolDescription[] {
 }
 
 function asyncTool(name: string, description: string, inputSchema: z.ZodObject): ActionToolDescription {
-  return { name, description, inputSchema, debugOnly: false, foreground: false };
+  return { name, description, inputSchema, debugOnly: false, screenshotsOnly: false, foreground: false };
 }

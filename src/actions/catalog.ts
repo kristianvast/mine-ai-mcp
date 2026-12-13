@@ -28,6 +28,10 @@ import { BARTER, BARTER_DESCRIPTION, barterInputSchema } from "./barter/contract
 import { createBarterAction } from "./barter/index.js";
 import { BUILD_STRUCTURE, BUILD_STRUCTURE_DESCRIPTION, buildStructureInputSchema } from "./build-structure/contract.js";
 import { createBuildStructureAction } from "./build-structure/index.js";
+import { BUILD_SCHEMATIC, BUILD_SCHEMATIC_DESCRIPTION, buildSchematicInputSchema } from "./build-schematic/contract.js";
+import { createBuildSchematicAction } from "./build-schematic/index.js";
+import { LIST_SCHEMATICS, LIST_SCHEMATICS_DESCRIPTION, listSchematicsInputSchema } from "./list-schematics/contract.js";
+import { createListSchematicsAction } from "./list-schematics/index.js";
 import { COLLECT_BLOCK, COLLECT_BLOCK_DESCRIPTION, collectBlockInputSchema } from "./collect-block/contract.js";
 import { createCollectBlockAction } from "./collect-block/index.js";
 import { CRAFT_ITEM, CRAFT_ITEM_DESCRIPTION, craftItemInputSchema } from "./craft-item/contract.js";
@@ -54,6 +58,25 @@ import { EQUIP, EQUIP_DESCRIPTION, equipInputSchema } from "./equip/contract.js"
 import { createEquipAction } from "./equip/index.js";
 import { EXPLORE_FRONTIER, EXPLORE_FRONTIER_DESCRIPTION, exploreFrontierInputSchema } from "./explore-frontier/contract.js";
 import { createExploreFrontierAction } from "./explore-frontier/index.js";
+import { LEAVE_SERVER, LEAVE_SERVER_DESCRIPTION, leaveServerInputSchema } from "./leave-server/contract.js";
+import { createLeaveServerAction, type LeaveServer } from "./leave-server/index.js";
+import {
+  DAEMON_LIST,
+  DAEMON_LIST_DESCRIPTION,
+  DAEMON_START,
+  DAEMON_START_DESCRIPTION,
+  DAEMON_STOP,
+  DAEMON_STOP_DESCRIPTION,
+  daemonListInputSchema,
+  daemonStartInputSchema,
+  daemonStopInputSchema,
+} from "./js-daemon/contract.js";
+import {
+  createDaemonListAction,
+  createDaemonStartAction,
+  createDaemonStopAction,
+  type Daemons,
+} from "./js-daemon/index.js";
 import { COLLECT_MOB_DROP, COLLECT_MOB_DROP_DESCRIPTION, huntMobInputSchema } from "./hunt-mob/contract.js";
 import { createCollectMobDropAction } from "./hunt-mob/index.js";
 import { LOCATE_STRONGHOLD, LOCATE_STRONGHOLD_DESCRIPTION, locateStrongholdInputSchema } from "./locate-stronghold/contract.js";
@@ -101,6 +124,8 @@ import { USE_CONTAINER, USE_CONTAINER_DESCRIPTION, useContainerInputSchema } fro
 import { createUseContainerAction } from "./use-container/index.js";
 import { VIEW_BLOCKS, VIEW_BLOCKS_DESCRIPTION, viewBlocksInputSchema } from "./view-blocks/contract.js";
 import { createViewBlocksAction } from "./view-blocks/index.js";
+import { VIEW_SCREENSHOT, VIEW_SCREENSHOT_DESCRIPTION, viewScreenshotInputSchema } from "./view-screenshot/contract.js";
+import { createViewScreenshotAction } from "./view-screenshot/index.js";
 import {
   VIEW_CRAFTING_REQUIREMENTS,
   VIEW_CRAFTING_REQUIREMENTS_DESCRIPTION,
@@ -122,12 +147,20 @@ export interface ActionDependencies {
   /** The one combat controller; the hunt fights through it and the hostile reflex reads its state. */
   readonly combat: CombatController;
   readonly observeStatusActivity: ObserveStatusActivity;
+  /** Present only under a supervising host that can rejoin after the bot leaves. */
+  readonly leaveServer?: LeaveServer;
+  /** Where saved scripts are looked up by name, own scripts first. */
+  readonly scriptDirs?: readonly string[];
+  /** Present only when the host renders screenshots; each one is also saved here. */
+  readonly screenshotDir?: string;
 }
 
 /** What one `createActions` call shares between its factories, beside the host's dependencies. */
 export interface CatalogDependencies extends ActionDependencies {
   /** The dropper records what it threw away and the hunt's sweep reads the same set. */
   readonly discarded: DiscardedItems;
+  /** Background programs, shared by the start, stop and list actions. */
+  readonly daemons: Daemons;
 }
 
 export interface CatalogEntry {
@@ -138,6 +171,8 @@ export interface CatalogEntry {
   readonly foreground: boolean;
   /** Present only when a host is started with debug actions explicitly enabled. */
   readonly debugOnly: boolean;
+  /** Present only when a host is started with a screenshot directory. */
+  readonly screenshotsOnly: boolean;
   readonly create: (dependencies: CatalogDependencies) => Action;
 }
 
@@ -146,9 +181,13 @@ function entry(
   description: string,
   inputSchema: z.ZodObject,
   create: CatalogEntry["create"],
-  { foreground = true, debugOnly = false }: { foreground?: boolean; debugOnly?: boolean } = {},
+  {
+    foreground = true,
+    debugOnly = false,
+    screenshotsOnly = false,
+  }: { foreground?: boolean; debugOnly?: boolean; screenshotsOnly?: boolean } = {},
 ): CatalogEntry {
-  return { name, description, inputSchema, foreground, debugOnly, create };
+  return { name, description, inputSchema, foreground, debugOnly, screenshotsOnly, create };
 }
 
 const observer = { foreground: false } as const;
@@ -164,6 +203,10 @@ export const ACTION_CATALOG: readonly CatalogEntry[] = Object.freeze([
   entry(SHOOT_DRAGON, SHOOT_DRAGON_DESCRIPTION, shootDragonInputSchema, (d) => createShootDragonAction(d.bot, d.combat)),
   entry(BUILD_STRUCTURE, BUILD_STRUCTURE_DESCRIPTION, buildStructureInputSchema,
     (d) => createBuildStructureAction(d.bot, d.navigation)),
+  entry(BUILD_SCHEMATIC, BUILD_SCHEMATIC_DESCRIPTION, buildSchematicInputSchema,
+    (d) => createBuildSchematicAction(d.bot, d.navigation)),
+  entry(LIST_SCHEMATICS, LIST_SCHEMATICS_DESCRIPTION, listSchematicsInputSchema,
+    (d) => createListSchematicsAction(d.bot), observer),
   entry(COLLECT_BLOCK, COLLECT_BLOCK_DESCRIPTION, collectBlockInputSchema,
     (d) => createCollectBlockAction(d.bot, d.navigation, d.discarded)),
   entry(CRAFT_ITEM, CRAFT_ITEM_DESCRIPTION, craftItemInputSchema, (d) => createCraftItemAction(d.bot, d.navigation)),
@@ -198,13 +241,17 @@ export const ACTION_CATALOG: readonly CatalogEntry[] = Object.freeze([
     (d) => createQueryBotDataAction(d.botData, () => updateBotStatus(d.botData, snapshotBotStatus(d.bot))), observer),
   entry(READ_RECENT_EVENTS, READ_RECENT_EVENTS_DESCRIPTION, readRecentEventsInputSchema,
     (d) => createReadRecentEventsAction(d.botData, d.bot.username), observer),
-  entry(SEND_MESSAGE, SEND_MESSAGE_DESCRIPTION, sendMessageInputSchema, (d) => createSendMessageAction(d.bot)),
+  entry(LEAVE_SERVER, LEAVE_SERVER_DESCRIPTION, leaveServerInputSchema, (d) => createLeaveServerAction(d.leaveServer),
+    { foreground: false }),
+  entry(SEND_MESSAGE, SEND_MESSAGE_DESCRIPTION, sendMessageInputSchema, (d) => createSendMessageAction(d.bot), { foreground: false }),
   entry(SLEEP, SLEEP_DESCRIPTION, sleepInputSchema, (d) => createSleepAction(d.bot, d.navigation)),
   entry(SMELT_ITEM, SMELT_ITEM_DESCRIPTION, smeltItemInputSchema, (d) => createSmeltItemAction(d.bot, d.navigation)),
   entry(USE_BUCKET, USE_BUCKET_DESCRIPTION, useBucketInputSchema, (d) => createUseBucketAction(d.bot, d.navigation)),
   entry(USE_CONTAINER, USE_CONTAINER_DESCRIPTION, useContainerInputSchema,
     (d) => createUseContainerAction(d.bot, d.navigation, d.botData)),
   entry(VIEW_BLOCKS, VIEW_BLOCKS_DESCRIPTION, viewBlocksInputSchema, (d) => createViewBlocksAction(d.bot), observer),
+  entry(VIEW_SCREENSHOT, VIEW_SCREENSHOT_DESCRIPTION, viewScreenshotInputSchema,
+    (d) => createViewScreenshotAction(d.bot, d.screenshotDir), { foreground: false, screenshotsOnly: true }),
   entry(VIEW_CRAFTING_REQUIREMENTS, VIEW_CRAFTING_REQUIREMENTS_DESCRIPTION, viewCraftingRequirementsInputSchema,
     (d) => createViewCraftingRequirementsAction(d.bot), observer),
   entry(VIEW_FRONTIER, VIEW_FRONTIER_DESCRIPTION, viewFrontierInputSchema,
@@ -214,5 +261,11 @@ export const ACTION_CATALOG: readonly CatalogEntry[] = Object.freeze([
   entry(DEBUG_SET_PATHFINDER_TELEMETRY, DEBUG_SET_PATHFINDER_TELEMETRY_DESCRIPTION, debugSetPathfinderTelemetryInputSchema,
     (d) => createDebugSetPathfinderTelemetryAction(d.navigation), { foreground: false, debugOnly: true }),
   entry(DEBUG_EXECUTE_JAVASCRIPT, DEBUG_EXECUTE_JAVASCRIPT_DESCRIPTION, debugExecuteJavaScriptInputSchema,
-    (d) => createDebugExecuteJavaScriptAction(d.bot), { debugOnly: true }),
+    (d) => createDebugExecuteJavaScriptAction(d.bot, d.scriptDirs), { debugOnly: true }),
+  entry(DAEMON_START, DAEMON_START_DESCRIPTION, daemonStartInputSchema, (d) => createDaemonStartAction(d.daemons),
+    { foreground: false, debugOnly: true }),
+  entry(DAEMON_STOP, DAEMON_STOP_DESCRIPTION, daemonStopInputSchema, (d) => createDaemonStopAction(d.daemons),
+    { foreground: false, debugOnly: true }),
+  entry(DAEMON_LIST, DAEMON_LIST_DESCRIPTION, daemonListInputSchema, (d) => createDaemonListAction(d.daemons),
+    { foreground: false, debugOnly: true }),
 ]);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import type { NavigationRuntime } from "../../navigation/index.js";
 import { Vec3 } from "vec3";
@@ -308,6 +309,57 @@ test("reports an observed nearby hostile instead of Mineflayer's generic sleep t
   }
   assert.match(formatSleepResult(result), /Nearby hostile mobs/);
   assert.match(formatSleepResult(result), /`4, 64, 1`/);
+});
+
+test("Paper sleep clicks the bed surface and returns the server's rejection without a timeout", async () => {
+  const bedPos = new Vec3(2, 64, 0);
+  const bed = { ...mockBed("white_bed", bedPos), shapes: [[0, 0.1875, 0, 1, 0.5625, 1]] };
+  const client = new EventEmitter();
+  const bot = mockBot({
+    version: "26.3",
+    _client: client,
+    beds: [bedPos],
+    blockAt: () => bed,
+    activateBlock: async (target: typeof bed, direction: Vec3, cursor: Vec3) => {
+      assert.equal(target, bed);
+      assert.deepEqual(direction, new Vec3(0, 1, 0));
+      assert.deepEqual(cursor, new Vec3(0.5, 0.5625, 0.5));
+      client.emit("action_bar", { text: {
+        type: "compound",
+        value: { translate: { type: "string", value: "block.minecraft.bed.obstructed" } },
+      } });
+    },
+  });
+  const result = await executeSleep(bot, fakeNavigation, {});
+  assert.equal(result.status, "failed");
+  assert.equal(result.error, sleepOutcomes.sleepRejected("The bed is obstructed"));
+  assert.equal(result.sleep?.respawnSet, false);
+  assert.equal(client.listenerCount("action_bar"), 0);
+  assert.equal(bot.listenerCount("sleep"), 0);
+});
+
+test("Paper sleep recognizes a sleep event emitted during activation and observes morning", async () => {
+  const bedPos = new Vec3(2, 64, 0);
+  const bed = { ...mockBed("white_bed", bedPos), shapes: [[0, 0.1875, 0, 1, 0.5625, 1]] };
+  const client = new EventEmitter();
+  const bot = mockBot({
+    version: "26.3",
+    _client: client,
+    beds: [bedPos],
+    blockAt: () => bed,
+    activateBlock: async () => {
+      bot.isSleeping = true;
+      bot.emit("sleep");
+      bot.time.timeOfDay = 0;
+      bot.isSleeping = false;
+      bot.emit("wake");
+    },
+  });
+  const result = await executeSleep(bot, fakeNavigation, {});
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.sleep?.respawnSet, true);
+  assert.equal(result.sleep?.morning, true);
+  assert.equal(client.listenerCount("action_bar"), 0);
 });
 
 test("places a carried bed and sleeps in it when no bed is around", async () => {

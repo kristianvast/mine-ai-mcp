@@ -23,9 +23,10 @@ export type StructurePhysics = Pick<BuildRequest, "movements" | "route" | "break
 
 /** A stone floor at y 63 under air, a bot standing at `feet`, and the log of what the physics did. */
 export function structureWorld(options: StructureWorldOptions = {}) {
-  const blocks = new Map<string, { name: string; boundingBox: "block" | "empty"; position: Vec3 }>();
-  const put = (position: Vec3, name: string) =>
-    blocks.set(key(position), { name, boundingBox: name === "air" ? "empty" : "block", position });
+  type FakeBlock = { name: string; boundingBox: "block" | "empty"; position: Vec3; getProperties: () => Record<string, unknown> };
+  const blocks = new Map<string, FakeBlock>();
+  const put = (position: Vec3, name: string, properties: Record<string, unknown> = {}) =>
+    blocks.set(key(position), { name, boundingBox: name === "air" ? "empty" : "block", position, getProperties: () => properties });
   for (let x = -6; x <= 40; x += 1) for (let z = -6; z <= 6; z += 1) put(new Vec3(x, 63, z), "stone");
   const carried = new Map(Object.entries(options.carried ?? { cobblestone: 64, obsidian: 14 }));
   const bot = botFixture(
@@ -33,7 +34,7 @@ export function structureWorld(options: StructureWorldOptions = {}) {
     {
       blockAt: (at: Vec3) => {
         if (options.loadedRadius !== undefined && at.distanceTo(bot.entity.position) > options.loadedRadius) return null;
-        return blocks.get(key(at)) ?? { name: "air", boundingBox: "empty" as const, position: at };
+        return blocks.get(key(at)) ?? { name: "air", boundingBox: "empty" as const, position: at, getProperties: () => ({}) };
       },
     },
   );
@@ -41,6 +42,7 @@ export function structureWorld(options: StructureWorldOptions = {}) {
   bot.inventory.items = () =>
     [...carried].filter(([, count]) => count > 0).map(([name, count]) => ({ name, count })) as never;
   const placements: string[] = [];
+  const orientedPlacements: Parameters<StructurePhysics["place"]>[0][] = [];
   const routes: string[] = [];
   const protectedSets: ReadonlySet<number>[] = [];
   const physics: StructurePhysics = {
@@ -71,10 +73,17 @@ export function structureWorld(options: StructureWorldOptions = {}) {
     place: async (placement) => {
       const cell = placement.expectedCells[0];
       placements.push(key(cell));
-      put(new Vec3(cell.x, cell.y, cell.z), placement.item.name);
+      orientedPlacements.push(placement);
+      // The server's rule: the block faces where the player looks, and a click
+      // on the underside of the block above (or a side's upper half) is the top half.
+      const look = placement.lookDirection;
+      const facing = look && (look.x > 0 ? "east" : look.x < 0 ? "west" : look.z > 0 ? "south" : "north");
+      const half = placement.half ?? (placement.face.y < 0 ? "top" : "bottom");
+      const axis = placement.face.x !== 0 ? "x" : placement.face.z !== 0 ? "z" : "y";
+      put(new Vec3(cell.x, cell.y, cell.z), placement.item.name, { ...(facing && { facing }), half, axis });
       carried.set(placement.item.name, (carried.get(placement.item.name) ?? 0) - 1);
       return { kind: "placed", block: blocks.get(key(cell)) as never };
     },
   };
-  return { bot, blocks, put, physics, placements, routes, protectedSets };
+  return { bot, blocks, put, physics, placements, orientedPlacements, routes, protectedSets };
 }

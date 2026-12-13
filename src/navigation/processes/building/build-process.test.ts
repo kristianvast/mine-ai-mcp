@@ -157,17 +157,134 @@ test("a step-out that leaves the bot where it was stops the build instead of spi
   assert.ok(routes <= 3, `${routes} step-out routes`);
 });
 
+/**
+ * The roofs of 12 December: stairs named only by block came out facing
+ * whichever way the bot happened to look. A requested facing and half are
+ * placed by looking that way and clicking the matching half, and a stair
+ * already there facing the wrong way counts as wrong, not as done.
+ */
+test("an oriented stair is placed facing and half as asked, and a wrongly turned one is replaced", async () => {
+  const { bot, put, physics, orientedPlacements } = structureWorld({ carried: { oak_stairs: 8, cobblestone: 8 } });
+  put(new Vec3(3, 64, 0), "cobblestone");
+  put(new Vec3(2, 64, 0), "oak_stairs", { facing: "east", half: "bottom" });
+  const stairs = (x: number): BuildCell => ({
+    position: { x, y: 64, z: 0 },
+    blockName: "oak_stairs",
+    orientation: { facing: "north", half: "bottom" },
+  });
+  const upsideDown: BuildCell = {
+    position: { x: 3, y: 63, z: 1 },
+    blockName: "oak_stairs",
+    orientation: { facing: "south", half: "top" },
+  };
+  put(new Vec3(3, 64, 1), "cobblestone");
+  put(new Vec3(3, 63, 1), "air");
+
+  const left = await build(bot, { ...physics, cells: [stairs(2)], removeWrongBlocks: false });
+  assert.deepEqual(left.cells[0]!.state, { kind: "blocked", holds: "oak_stairs facing east, bottom half" });
+
+  const result = await build(bot, { ...physics, cells: [stairs(2), stairs(4), upsideDown], removeWrongBlocks: true });
+  assert.equal(result.status, "complete", String(kinds(result)));
+  assert.equal(result.dug, 1, "the stair facing east was dug out");
+  for (const placement of orientedPlacements.filter((entry) => entry.expectedCells[0].y === 64)) {
+    assert.deepEqual(placement.lookDirection, { x: 0, y: 0, z: -1 }, "looked north");
+  }
+  const top = orientedPlacements.find((entry) => entry.expectedCells[0].y === 63)!;
+  assert.equal(top.half, "top", "the upper half of a side face is clicked");
+  assert.notDeepEqual(top.face, { x: 0, y: 1, z: 0 }, "never the floor, whose top face makes a bottom half");
+  const placed = bot.blockAt(new Vec3(3, 63, 1))!.getProperties();
+  assert.equal(placed.facing, "south");
+  assert.equal(placed.half, "top");
+});
+
 test("enclosesBot reads a roofed box as sealed and a doorway as open", () => {
   const { bot, put } = structureWorld({ feet: new Vec3(1, 64, 1) });
   const filled = new Set(hollowBox().map(([x, y, z]) => packKey(x, y, z)));
   const bounds = { min: new Vec3(0, 64, 0), max: new Vec3(2, 66, 2) };
-  assert.equal(enclosesBot(bot, new Vec3(1, 64, 1), filled, bounds), true);
+  const body = [new Vec3(1, 64, 1), new Vec3(1, 65, 1)];
+  assert.equal(enclosesBot(bot, body, filled, bounds), true);
   filled.delete(packKey(0, 64, 1));
   filled.delete(packKey(0, 65, 1));
-  assert.equal(enclosesBot(bot, new Vec3(1, 64, 1), filled, bounds), false);
+  assert.equal(enclosesBot(bot, body, filled, bounds), false);
   put(new Vec3(-1, 64, 1), "stone");
   put(new Vec3(-1, 65, 1), "stone");
-  assert.equal(enclosesBot(bot, new Vec3(1, 64, 1), filled, bounds), true, "a wall beyond the doorway seals it again");
+  assert.equal(enclosesBot(bot, body, filled, bounds), true, "a wall beyond the doorway seals it again");
+});
+
+/**
+ * The cottage roof of 12 December: the bot stood outside on a village dirt
+ * path at y 62.94, floored into the path cell, and every placement read as
+ * sealing it in, so 73 of 76 cells were left in 5 ms. A slab under the feet
+ * at y .5 is the same reading one half-block higher.
+ */
+test("a bot standing on a path or a slab is not sealed in by the block under its feet", async () => {
+  for (const row of [
+    { name: "dirt path", floor: new Vec3(0, 63, 0), block: "dirt_path", y: 63.9375 },
+    { name: "bottom slab", floor: new Vec3(0, 64, 0), block: "oak_slab", y: 64.5 },
+  ]) {
+    const { bot, put, physics, routes } = structureWorld();
+    put(row.floor, row.block);
+    bot.entity.position = new Vec3(0.5, row.y, 0.5);
+    const result = await build(bot, {
+      ...physics,
+      cells: cells([
+        [2, 64, 0],
+        [3, 64, 0],
+      ]),
+      removeWrongBlocks: false,
+    });
+    assert.equal(result.status, "complete", `${row.name}: ${kinds(result)}`);
+    assert.equal(result.placed, 2, row.name);
+    assert.deepEqual(routes, [], `${row.name}: built from where it stands, with no step-out`);
+  }
+});
+
+/**
+ * The windmill of 12 December: the bot stood at z 1441.71, so its body reached
+ * 0.01 into the base cell at z 1442. Its floored feet said the cell was free,
+ * the server refused the placement as overlapping the player, and all 34 cells
+ * above that base were left with nothing to place against.
+ */
+test("a cell the body reaches into is stepped out of before it is placed", async () => {
+  const { bot, physics } = structureWorld();
+  bot.entity.position = new Vec3(2.5, 64, 1.75);
+  const overlaps = (cell: { x: number; y: number; z: number }) => {
+    const at = bot.entity.position;
+    return Math.abs(at.x - cell.x - 0.5) < 0.8 && Math.abs(at.z - cell.z - 0.5) < 0.8 && at.y < cell.y + 1 && at.y + 1.8 > cell.y;
+  };
+  const node = (feet: Vec3) => ({ feet: { x: feet.x, y: feet.y, z: feet.z }, remainingScaffolds: 0, overlayId: "" });
+  const result = await build(bot, {
+    ...physics,
+    // The server's rule: no block goes where the player's collision box is.
+    place: async (placement) =>
+      overlaps(placement.expectedCells[0]!)
+        ? { kind: "failed", error: "Placement cell overlaps player" }
+        : physics.place(placement),
+    // The navigator's rule: a goal satisfied where the bot stands ends the
+    // leg there; otherwise walk to the centre of the nearest stance it accepts.
+    route: async ({ goal }) => {
+      const resolved = goal.resolve({ ...observation(), position: bot.entity.position.clone() });
+      if (resolved.kind !== "active") return { status: "stopped", reason: resolved.observation, elapsedMs: 0 };
+      const feet = bot.entity.position.floored();
+      if (resolved.isSatisfied(node(feet), goalTestWorld)) return { status: "completed", elapsedMs: 0 };
+      const stances: Vec3[] = [];
+      for (let x = -3; x <= 3; x += 1) for (let z = -3; z <= 3; z += 1) stances.push(feet.offset(x, 0, z));
+      const stance = stances
+        .sort((a, b) => a.distanceTo(feet) - b.distanceTo(feet))
+        .find((cell) => resolved.isSatisfied(node(cell), goalTestWorld));
+      if (!stance) return { status: "stopped", reason: "no stance", elapsedMs: 0 };
+      bot.entity.position = stance.offset(0.5, 0, 0.5);
+      return { status: "completed", elapsedMs: 0 };
+    },
+    cells: cells([
+      [2, 64, 2],
+      [2, 65, 2],
+      [2, 66, 2],
+    ]),
+    removeWrongBlocks: false,
+  });
+  assert.equal(result.status, "complete", `${kinds(result)}`);
+  assert.equal(result.placed, 3);
 });
 
 /**

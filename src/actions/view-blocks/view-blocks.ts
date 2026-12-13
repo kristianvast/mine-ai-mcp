@@ -15,6 +15,8 @@ import { findLoadedBlockPositions, isLiquid } from "../../world/index.js";
 import { defineAction } from "../action.js";
 import { blockMatchesSelector } from "../collect-block/collection-facts.js";
 import {
+  MAX_BUILD_HEIGHT,
+  MAX_BUILD_SPAN,
   parseViewBlocksRequest,
   VIEW_BLOCKS,
   VIEW_BLOCKS_DESCRIPTION,
@@ -103,6 +105,87 @@ function box(bot: Bot, request: NonNullable<ViewBlocksRequest["box"]>): NonNulla
   };
 }
 
+const AIR = new Set(["air", "cave_air", "void_air"]);
+
+/** Every integer from `from` to `to` inclusive, counting down when `to` is lower. */
+function span(from: number, to: number): number[] {
+  const step = from <= to ? 1 : -1;
+  const values: number[] = [];
+  for (let value = from; value !== to + step; value += step) values.push(value);
+  return values;
+}
+
+function firstNonAir(names: readonly string[]): string {
+  return names.find((name) => !AIR.has(name)) ?? "air";
+}
+
+/**
+ * The whole box is read once; the top view, the four faces, and the floor
+ * plans are all drawn from that one read, so they agree with each other.
+ */
+function build(bot: Bot, request: NonNullable<ViewBlocksRequest["build"]>): NonNullable<ViewBlocksReport["build"]> {
+  const { minX, minY, minZ, maxX, maxY, maxZ } = request;
+  const width = maxX - minX + 1;
+  const depth = maxZ - minZ + 1;
+  const names: string[] = [];
+  for (let y = minY; y <= maxY; y += 1)
+    for (let z = minZ; z <= maxZ; z += 1)
+      for (let x = minX; x <= maxX; x += 1) names.push(nameAt(bot, new Vec3(x, y, z)));
+  const at = (x: number, y: number, z: number) => names[((y - minY) * depth + (z - minZ)) * width + (x - minX)]!;
+
+  const xs = span(minX, maxX);
+  const zs = span(minZ, maxZ);
+  const downward = span(maxY, minY);
+  const top = zs.map((z) => ({ z, blocks: xs.map((x) => firstNonAir(downward.map((y) => at(x, y, z)))) }));
+
+  // Each face is laid out as a viewer outside it sees it: facing south from the
+  // north side, east is on the left, so the north face runs x from high to low.
+  const face = (
+    name: "north" | "south" | "east" | "west",
+    axis: "x" | "z",
+    across: number[],
+    inward: number[],
+    cell: (along: number, into: number, y: number) => string,
+  ) => ({
+    face: name,
+    axis,
+    from: across[0]!,
+    to: across[across.length - 1]!,
+    rows: downward.map((y) => ({
+      y,
+      blocks: across.map((along) => firstNonAir(inward.map((into) => cell(along, into, y)))),
+    })),
+  });
+  const alongX = (x: number, z: number, y: number) => at(x, y, z);
+  const alongZ = (z: number, x: number, y: number) => at(x, y, z);
+  const elevations = [
+    face("north", "x", span(maxX, minX), zs, alongX),
+    face("south", "x", xs, span(maxZ, minZ), alongX),
+    face("east", "z", span(maxZ, minZ), span(maxX, minX), alongZ),
+    face("west", "z", zs, xs, alongZ),
+  ];
+
+  const floorPlans = request.floorPlans.map((y) => ({
+    y,
+    rows: zs.map((z) => ({ z, blocks: xs.map((x) => at(x, y, z)) })),
+  }));
+
+  const counts = new Map<string, number>();
+  for (const name of names) if (!AIR.has(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const materials = [...counts]
+    .map(([name, count]) => ({ name, count }))
+    .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
+
+  return {
+    from: { x: minX, y: minY, z: minZ },
+    to: { x: maxX, y: maxY, z: maxZ },
+    top,
+    elevations,
+    floorPlans,
+    materials,
+  };
+}
+
 export function viewBlocks(bot: Bot, request: ViewBlocksRequest): ViewBlocksResult {
   const feet = bot.entity.position.floored();
   const report: ViewBlocksReport = {
@@ -112,6 +195,7 @@ export function viewBlocks(bot: Bot, request: ViewBlocksRequest): ViewBlocksResu
     find: null,
     box: request.box ? box(bot, request.box) : null,
     cells: request.cells.map((cell) => observe(bot, new Vec3(cell.x, cell.y, cell.z))),
+    build: request.build ? build(bot, request.build) : null,
   };
   if (request.find) {
     const result = find(bot, feet, request.find);
@@ -142,33 +226,98 @@ function shapeWords(block: ObservedBlock): string {
   return words.join(", ");
 }
 
-/** One grid per layer, x across and z down, with a legend of one symbol per block name. */
-function drawBox(report: NonNullable<ViewBlocksReport["box"]>): string[] {
+type Grid = readonly { readonly label: number; readonly blocks: readonly string[] }[];
+
+/** One symbol per block name, the commonest first, over every grid that will be drawn with it. */
+function legendSymbols(grids: readonly Grid[]): { symbols: Map<string, string>; counts: Map<string, number> } {
   const counts = new Map<string, number>();
-  for (const layer of report.layers)
-    for (const row of layer.rows) for (const name of row.blocks) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const grid of grids)
+    for (const row of grid) for (const name of row.blocks) counts.set(name, (counts.get(name) ?? 0) + 1);
   const symbols = new Map<string, string>();
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   let next = 0;
   for (const [name] of [...counts].sort((left, right) => right[1] - left[1])) {
     symbols.set(name, FIXED_SYMBOLS[name] ?? letters[next++] ?? "*");
   }
+  return { symbols, counts };
+}
+
+function drawGrid(grid: Grid, symbols: ReadonlyMap<string, string>): string[] {
+  return [
+    "```",
+    ...grid.map((row) => `${String(row.label).padStart(5)}  ${row.blocks.map((name) => symbols.get(name) ?? "*").join(" ")}`),
+    "```",
+  ];
+}
+
+/** One grid per layer, x across and z down, with a legend of one symbol per block name. */
+function drawBox(report: NonNullable<ViewBlocksReport["box"]>): string[] {
+  const grids = report.layers.map((layer) => layer.rows.map((row) => ({ label: row.z, blocks: row.blocks })));
+  const { symbols, counts } = legendSymbols(grids);
   const { center, halfWidth } = report;
   const lines = [
     `### Box around ${center.x}, ${center.y}, ${center.z} (x ${center.x - halfWidth}..${center.x + halfWidth} across, z ${center.z - halfWidth}..${center.z + halfWidth} down)`,
   ];
-  for (const layer of report.layers) {
-    lines.push("", `y=${layer.y}`, "```");
-    for (const row of layer.rows) {
-      lines.push(`${String(row.z).padStart(5)}  ${row.blocks.map((name) => symbols.get(name) ?? "*").join(" ")}`);
-    }
-    lines.push("```");
-  }
+  report.layers.forEach((layer, index) => lines.push("", `y=${layer.y}`, ...drawGrid(grids[index]!, symbols)));
   lines.push(
     "",
     `Legend: ${[...symbols].map(([name, symbol]) => `${symbol} ${name} (${counts.get(name)})`).join(", ")}`,
   );
   return lines;
+}
+
+/** The top view, the four faces, and the floor plans share one legend, so a symbol means one block throughout. */
+function drawBuild(report: NonNullable<ViewBlocksReport["build"]>): string[] {
+  const { from, to } = report;
+  const top: Grid = report.top.map((row) => ({ label: row.z, blocks: row.blocks }));
+  const faces = report.elevations.map((face) => face.rows.map((row) => ({ label: row.y, blocks: row.blocks })));
+  const plans = report.floorPlans.map((plan) => plan.rows.map((row) => ({ label: row.z, blocks: row.blocks })));
+  const { symbols } = legendSymbols([top, ...faces, ...plans]);
+  const lines = [
+    `### Build from ${from.x}, ${from.y}, ${from.z} to ${to.x}, ${to.y}, ${to.z}`,
+    "",
+    `Top view, highest block of each column (x ${from.x}..${to.x} across, z down)`,
+    ...drawGrid(top, symbols),
+  ];
+  report.elevations.forEach((face, index) => {
+    lines.push(
+      "",
+      `${face.face[0]!.toUpperCase()}${face.face.slice(1)} face, as seen from outside (${face.axis} ${face.from}..${face.to} left to right, y down)`,
+      ...drawGrid(faces[index]!, symbols),
+    );
+  });
+  report.floorPlans.forEach((plan, index) => {
+    lines.push("", `Floor plan at y=${plan.y} (x ${from.x}..${to.x} across, z down)`, ...drawGrid(plans[index]!, symbols));
+  });
+  lines.push(
+    "",
+    `Legend: ${[...symbols].map(([name, symbol]) => `${symbol} ${name}`).join(", ")}`,
+    `Materials: ${report.materials.map((material) => `${material.name} ${material.count}`).join(", ") || "none"}`,
+  );
+  return lines;
+}
+
+/**
+ * The `build` drawing of a box, for an action that reports what it just built;
+ * null when the box is larger than one build view may be.
+ */
+export function drawBuildBox(
+  bot: Bot,
+  from: { readonly x: number; readonly y: number; readonly z: number },
+  to: { readonly x: number; readonly y: number; readonly z: number },
+): string | null {
+  const request = {
+    minX: Math.min(from.x, to.x),
+    minY: Math.min(from.y, to.y),
+    minZ: Math.min(from.z, to.z),
+    maxX: Math.max(from.x, to.x),
+    maxY: Math.max(from.y, to.y),
+    maxZ: Math.max(from.z, to.z),
+    floorPlans: [],
+  };
+  if (request.maxX - request.minX >= MAX_BUILD_SPAN || request.maxZ - request.minZ >= MAX_BUILD_SPAN) return null;
+  if (request.maxY - request.minY >= MAX_BUILD_HEIGHT) return null;
+  return drawBuild(build(bot, request)).join("\n");
 }
 
 export function formatViewBlocksResult(result: ViewBlocksResult): string {
@@ -187,6 +336,7 @@ export function formatViewBlocksResult(result: ViewBlocksResult): string {
     if (entry.listed.length === 0) lines.push("- none loaded");
   }
   if (blocks.box) lines.push("", ...drawBox(blocks.box));
+  if (blocks.build) lines.push("", ...drawBuild(blocks.build));
   if (blocks.cells.length > 0) {
     lines.push("", "### Cells");
     for (const cell of blocks.cells)

@@ -25,8 +25,10 @@ import { prepareBotForMovement } from "../../session/prepare-body.js";
 import { asVec3 } from "../../utils/index.js";
 import { STANDING_EYE_HEIGHT, visibleBlockAim } from "../../world/block-visibility.js";
 import { placeBlock } from "../../world/index.js";
+import { matchesOrientation, missingOrientationProperty } from "../../world/block-orientation.js";
 import { defineAction, type ActionContext } from "../action.js";
 import { observeToolTierLoss } from "../../world/watchers/tool-loss.js";
+import { drawBuildBox } from "../view-blocks/view-blocks.js";
 import {
   buildStructureOutcomes,
   NAMED_CELLS_PER_REASON,
@@ -45,7 +47,7 @@ import {
 /** The physical side of a build, injectable so the contract can be exercised without a server. */
 export type BuildStructurePhysics = Pick<BuildRequest, "movements" | "route" | "breakInPlace" | "canSeeDig" | "place">;
 
-function productionPhysics(
+export function productionPhysics(
   bot: Bot,
   navigation: NavigationRuntime,
   request: BuildStructureRequest,
@@ -72,7 +74,11 @@ function productionPhysics(
 }
 
 function toBuildCell(cell: StructureCell): BuildCell {
-  return { position: { x: cell.x, y: cell.y, z: cell.z }, blockName: cell.blockName };
+  return {
+    position: { x: cell.x, y: cell.y, z: cell.z },
+    blockName: cell.blockName,
+    ...(cell.orientation && { orientation: cell.orientation }),
+  };
 }
 
 // ── Result settlement ─────────────────────────────────────────────────────────────────────
@@ -180,7 +186,11 @@ export async function buildStructure(
   physics: BuildStructurePhysics,
 ): Promise<BuildStructureResult> {
   const dimension = bot.game.dimension;
-  const correct = () => request.cells.filter((cell) => bot.game.dimension === dimension && bot.blockAt(new Vec3(cell.x, cell.y, cell.z))?.name === cell.blockName).length;
+  const correct = () =>
+    request.cells.filter((cell) => {
+      const block = bot.game.dimension === dimension ? bot.blockAt(new Vec3(cell.x, cell.y, cell.z)) : null;
+      return block?.name === cell.blockName && matchesOrientation(block, cell.orientation);
+    }).length;
   const initial = correct();
   let placed = 0;
   context.observeProgress?.(() => ({ baseline: { correct: initial },
@@ -188,12 +198,17 @@ export async function buildStructure(
     completion: { kind: "current", observed: correct() === request.cells.length, owes: "All requested cells currently contain their specified blocks." },
   }));
   for (const cell of request.cells) {
-    if (!bot.registry.blocksByName[cell.blockName]) {
+    const block = bot.registry.blocksByName[cell.blockName];
+    if (!block) {
       return {
         status: "failed",
         error: buildStructureOutcomes.unknownBlock(cell.blockName),
         structure: null,
       };
+    }
+    const missing = cell.orientation ? missingOrientationProperty(block.states ?? [], cell.orientation) : null;
+    if (missing) {
+      return { status: "failed", error: buildStructureOutcomes.noOrientation(cell.blockName, missing), structure: null };
     }
   }
   const toolLoss = request.removeWrongBlocks ? observeToolTierLoss(bot) : null;
@@ -244,7 +259,26 @@ export function formatBuildStructureResult(result: BuildStructureResult): string
     `- Passes: ${structure.passes}`,
   ];
   if (result.status !== "succeeded") lines.push("", `**Observed stop:** ${result.error}`);
+  if (result.look) {
+    lines.push("", "## How it looks now", "Judge it: every face, the roof, holes, leftover scaffolding, symmetry, lighting.", "", result.look);
+  }
   return lines.join("\n");
+}
+
+const LOOK_MARGIN = 2;
+
+/** Attach the drawing of the built cells and a margin around them, so a bot sees its work without asking. */
+function withLook(bot: Bot, request: BuildStructureRequest, result: BuildStructureResult): BuildStructureResult {
+  if (result.structure === null || request.cells.length === 0) return result;
+  const xs = request.cells.map((cell) => cell.x);
+  const ys = request.cells.map((cell) => cell.y);
+  const zs = request.cells.map((cell) => cell.z);
+  const look = drawBuildBox(
+    bot,
+    { x: Math.min(...xs) - LOOK_MARGIN, y: Math.min(...ys) - 1, z: Math.min(...zs) - LOOK_MARGIN },
+    { x: Math.max(...xs) + LOOK_MARGIN, y: Math.max(...ys) + 1, z: Math.max(...zs) + LOOK_MARGIN },
+  );
+  return look === null ? result : { ...result, look };
 }
 
 export function createBuildStructureAction(
@@ -266,7 +300,7 @@ export function createBuildStructureAction(
       openWorldHint: true,
     },
     parse: parseBuildStructureRequest,
-    execute: (request, context) =>
-      buildStructure(bot, request, context, physics ?? productionPhysics(bot, navigation, request)),
+    execute: async (request, context) =>
+      withLook(bot, request, await buildStructure(bot, request, context, physics ?? productionPhysics(bot, navigation, request))),
   });
 }

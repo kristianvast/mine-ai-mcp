@@ -13,6 +13,7 @@ import { defineAction } from "../action.js";
 import { describeNavigation } from "../navigation-result.js";
 import { recordPersonalRespawn } from "../portal-entry/respawn-knowledge.js";
 import { isBedBlock, placeCarriedBed } from "./bed-placement.js";
+import { enterPaperBed } from "./paper-bed.js";
 import {
   SLEEP,
   SLEEP_DESCRIPTION,
@@ -252,9 +253,10 @@ async function sleepInBed(
   if (observedHostiles) return observedHostiles;
 
   try {
-    await bot.sleep(bed.block);
-    // Mineflayer resolves only after the native entitySleep event. Daytime
-    // activateBlock has no equivalent acknowledgement and is not recorded.
+    if (bot.version === "26.3") await enterPaperBed(bot, bed.block, signal);
+    else await bot.sleep(bed.block);
+    // Both paths require server sleep evidence. Daytime activateBlock has
+    // no equivalent acknowledgement and is not recorded.
     recordPersonalRespawn(bot, bedPosition(bed));
   } catch (cause) {
     signal?.throwIfAborted();

@@ -1,4 +1,5 @@
 import type { Bot } from "mineflayer";
+import { mixedCraftingTableRecipe } from "./crafting-table-recipe.js";
 
 export interface CraftTarget {
   readonly id: number;
@@ -146,7 +147,11 @@ function planNeededItem(
   if (remaining === 0) return { state, item: { id: itemId, count, sources } };
   if (ancestors.has(itemId)) return null;
 
-  const recipes = bot.recipesAll(itemId, null, true);
+  const nativeRecipes = bot.recipesAll(itemId, null, true);
+  const mixedTable = itemId === bot.registry.itemsByName.crafting_table?.id
+    ? mixedCraftingTableRecipe(nativeRecipes, state.available, remaining)
+    : undefined;
+  const recipes = mixedTable ? [...nativeRecipes, mixedTable] : nativeRecipes;
   if (recipes.length === 0) {
     addCount(state.required, itemId, remaining);
     addCount(state.missing, itemId, remaining);
@@ -265,9 +270,17 @@ function evidence(
  * Earlier targets reserve their requested output while intermediate surplus
  * remains available to later targets.
  */
-export function planCraftingFromInventory(bot: Bot, targets: readonly CraftTarget[]): CraftPreparation {
+export function planCraftingFromInventory(
+  bot: Bot,
+  targets: readonly CraftTarget[],
+  reserved: readonly CraftMaterial[] = [],
+): CraftPreparation {
   const available = new Map<number, number>();
   for (const item of bot.inventory.items()) addCount(available, item.type, item.count);
+  for (const material of reserved) {
+    const definition = bot.registry.itemsByName[material.item];
+    if (definition) available.set(definition.id, Math.max(0, (available.get(definition.id) ?? 0) - material.count));
+  }
   let state: PlanningState = {
     available,
     craftedSurplus: new Map(),

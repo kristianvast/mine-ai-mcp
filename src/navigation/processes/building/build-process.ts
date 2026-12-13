@@ -47,6 +47,14 @@ import type { Goal } from "../../goals/goal.js";
 import type { MovementPolicy } from "../../movements/policy.js";
 import type { Navigate, NavigationResult } from "../../navigate.js";
 import { navigationFeet } from "../../world/block-geometry.js";
+import { PLAYER_HALF_WIDTH } from "../../../world/player-physics.js";
+import {
+  allowsSupport,
+  describeObservedOrientation,
+  matchesOrientation,
+  orientationLook,
+  type BlockOrientation,
+} from "../../../world/block-orientation.js";
 
 /**
  * How far a cell may be from the feet to be worked without moving, measured
@@ -72,6 +80,9 @@ const ENCLOSURE_MARGIN = 3;
  */
 const IDLE_PASSES = 2;
 
+/** The standing body's collision height. */
+const PLAYER_HEIGHT = 1.8;
+
 /**
  * How often the classification actually looks at the world again. The planner
  * asks for a snapshot far more often than the world changes, and every cell is
@@ -91,6 +102,18 @@ const NEIGHBOURS = [
 export interface BuildCell {
   readonly position: BlockPosition;
   readonly blockName: string;
+  readonly orientation?: BlockOrientation;
+}
+
+function holdsCellBlock(block: WorldBlock, cell: BuildCell): boolean {
+  return block.name === cell.blockName && matchesOrientation(block, cell.orientation);
+}
+
+/** What a wrong cell holds, naming the orientation when only that is wrong. */
+function heldBlock(block: WorldBlock, cell: BuildCell): string {
+  return block.name === cell.blockName && cell.orientation
+    ? `${block.name} ${describeObservedOrientation(block, cell.orientation)}`
+    : block.name;
 }
 
 /** What one cell of the structure is, as of the last look at the world. */
@@ -147,7 +170,24 @@ const keyOf = (position: BlockPosition) => packKey(position.x, position.y, posit
 const isSolid = (block: WorldBlock | null): boolean => block?.boundingBox === "block";
 
 function feetOf(bot: Bot): Vec3 {
-  return bot.entity.position.floored();
+  return asVec3(navigationFeet(bot.entity.position, bot.entity.onGround));
+}
+
+/**
+ * Every cell the body's collision box overlaps. Flooring the position names
+ * one cell, and live builds read both halves of that wrong: a bot standing on
+ * a dirt path at y 62.94 floored into the path itself, so every placement
+ * "would seal it in" and 73 cells were left unbuilt; and a bot 0.29 off a
+ * cell's edge stood in the base of a windmill, which the server refused, and
+ * all 34 cells above that base were left with nothing to place against.
+ */
+export function bodyCells(position: Position3): Vec3[] {
+  const cells: Vec3[] = [];
+  for (let x = Math.floor(position.x - PLAYER_HALF_WIDTH); x < position.x + PLAYER_HALF_WIDTH; x++)
+    for (let y = Math.floor(position.y); y < position.y + PLAYER_HEIGHT; y++)
+      for (let z = Math.floor(position.z - PLAYER_HALF_WIDTH); z < position.z + PLAYER_HALF_WIDTH; z++)
+        cells.push(new Vec3(x, y, z));
+  return cells;
 }
 
 function withinReach(bot: Bot, position: BlockPosition): boolean {
@@ -155,23 +195,25 @@ function withinReach(bot: Bot, position: BlockPosition): boolean {
 }
 
 /**
- * Whether the bot's feet would be sealed in once `filled` holds blocks: a
- * flood fill through passable cells from the feet that never reaches beyond
- * the structure's surroundings. The world's own blocks bound the fill too, so
- * a floor under a roofed box counts, and a doorway lets the fill out.
+ * Whether the bot would be sealed in once `filled` holds blocks: a flood fill
+ * through passable cells from the open cells of its body that never reaches
+ * beyond the structure's surroundings. The world's own blocks bound the fill
+ * too, so a floor under a roofed box counts, and a doorway lets the fill out.
+ * A slab or path the body stands on is one of its cells but not open, so the
+ * fill starts above it.
  */
 export function enclosesBot(
   bot: Bot,
-  feet: Vec3,
+  body: readonly Vec3[],
   filled: ReadonlySet<number>,
   bounds: { readonly min: Vec3; readonly max: Vec3 },
 ): boolean {
   const min = bounds.min.offset(-ENCLOSURE_MARGIN, -ENCLOSURE_MARGIN, -ENCLOSURE_MARGIN);
   const max = bounds.max.offset(ENCLOSURE_MARGIN, ENCLOSURE_MARGIN, ENCLOSURE_MARGIN);
   const blocked = (position: Vec3) => filled.has(keyOf(position)) || isSolid(bot.blockAt(position));
-  if (blocked(feet)) return true;
-  const seen = new Set<number>([keyOf(feet)]);
-  const queue = [feet];
+  const queue = body.filter((cell) => !blocked(cell));
+  if (queue.length === 0) return true;
+  const seen = new Set<number>(queue.map(keyOf));
   while (queue.length > 0) {
     const current = queue.pop()!;
     for (const step of NEIGHBOURS) {
@@ -263,8 +305,8 @@ class BuildTargeting {
   states(now = Date.now()): ReadonlyMap<number, BuildCellState> {
     if (now - this.#refreshedAtMs < REFRESH_MS) return this.#states;
     const bot = this.bot;
-    const feet = feetOf(bot);
-    const head = feet.offset(0, 1, 0);
+    const body = bodyCells(bot.entity.position);
+    const bodyKeys = new Set(body.map(keyOf));
     const carried = carriedCounts(bot);
 
     this.#states.clear();
@@ -272,36 +314,43 @@ class BuildTargeting {
     for (const cell of this.request.cells) {
       if (cell.blockName === "air") continue;
       const block = bot.blockAt(asVec3(cell.position));
-      if (block?.name === cell.blockName) this.protectedCells.add(keyOf(cell.position));
+      if (block && holdsCellBlock(block, cell)) this.protectedCells.add(keyOf(cell.position));
     }
     for (const cell of this.request.cells) {
-      this.#states.set(keyOf(cell.position), this.classify(cell, feet, head, carried));
+      this.#states.set(keyOf(cell.position), this.classify(cell, body, bodyKeys, carried));
     }
     this.#refreshedAtMs = Date.now();
     return this.#states;
   }
 
-  private classify(cell: BuildCell, feet: Vec3, head: Vec3, carried: ReadonlyMap<string, number>): BuildCellState {
+  private classify(
+    cell: BuildCell,
+    body: readonly Vec3[],
+    bodyKeys: ReadonlySet<number>,
+    carried: ReadonlyMap<string, number>,
+  ): BuildCellState {
     const position = asVec3(cell.position);
     const block = this.bot.blockAt(position);
     if (block === null) return { kind: "unloaded" };
-    if (block.name === cell.blockName || (cell.blockName === "air" && isAir(block))) return { kind: "correct" };
+    if (holdsCellBlock(block, cell) || (cell.blockName === "air" && isAir(block))) return { kind: "correct" };
     const refused = this.#refused.get(keyOf(cell.position));
     if (refused !== undefined) return { kind: "refused", reason: refused };
     // A cell asked to be air can only be dug clear, so asking is allowing.
     if (cell.blockName === "air") return { kind: "diggable", holds: block.name };
     if (!isReplaceableForPlacement(block)) {
       return this.request.removeWrongBlocks
-        ? { kind: "diggable", holds: block.name }
-        : { kind: "blocked", holds: block.name };
+        ? { kind: "diggable", holds: heldBlock(block, cell) }
+        : { kind: "blocked", holds: heldBlock(block, cell) };
     }
-    if (position.equals(feet) || position.equals(head)) return { kind: "occupied" };
-    const placement = findPlacementSupport(this.bot, position);
+    if (bodyKeys.has(keyOf(cell.position))) return { kind: "occupied" };
+    const placement = findPlacementSupport(this.bot, position, undefined, (offset) =>
+      allowsSupport(cell.orientation, offset),
+    );
     if (!placement) return { kind: "unsupported" };
     if ((carried.get(cell.blockName) ?? 0) === 0) return { kind: "not_carried" };
     const after = new Set(this.protectedCells);
     after.add(keyOf(cell.position));
-    if (enclosesBot(this.bot, feet, after, this.#bounds)) return { kind: "would_enclose" };
+    if (enclosesBot(this.bot, body, after, this.#bounds)) return { kind: "would_enclose" };
     return { kind: "placeable", support: placement.support, face: placement.face };
   }
 
@@ -361,13 +410,22 @@ class BuildTargeting {
     );
     const revision = `clear-of-structure:${[...needed].join("|")}`;
     return {
-      resolve: () => ({
-        kind: "active",
-        revision,
-        heuristic: () => 0,
-        isSatisfied: ({ feet }) =>
-          !needed.has(packKey(feet.x, feet.y, feet.z)) && !needed.has(packKey(feet.x, feet.y + 1, feet.z)),
-      }),
+      resolve: (observation) => {
+        // The cell the body stands in is judged from the body, as `workGoal`
+        // judges it: a body off its cell's centre reaches into the next one,
+        // and judged from the centre that stance read as already clear.
+        const here = navigationFeet(observation.position, observation.stance === "supported");
+        const bodyClear = bodyCells(observation.position).every((cell) => !needed.has(keyOf(cell)));
+        return {
+          kind: "active",
+          revision,
+          heuristic: () => 0,
+          isSatisfied: ({ feet }) =>
+            samePosition(feet, here)
+              ? bodyClear
+              : !needed.has(packKey(feet.x, feet.y, feet.z)) && !needed.has(packKey(feet.x, feet.y + 1, feet.z)),
+        };
+      },
     };
   }
 
@@ -469,12 +527,16 @@ async function workInReach(
       else targeting.refuse(target, dug.reason);
     } else if (state.kind === "placeable") {
       const item = bot.inventory.items().find((candidate) => candidate.name === target.blockName)!;
+      const look = orientationLook(target.blockName, target.orientation);
+      const half = target.orientation?.half;
       const placed = await request.place({
         item,
         support: state.support,
         face: state.face,
         expectedCells: [target.position],
-        matches: (block) => block.name === target.blockName,
+        matches: (block) => holdsCellBlock(block, target),
+        ...(look && { lookDirection: look }),
+        ...(half && { half }),
         signal,
       });
       if (placed.kind === "placed") targeting.placed += 1;

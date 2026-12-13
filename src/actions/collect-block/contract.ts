@@ -23,7 +23,7 @@ export const COLLECT_BLOCK_DESCRIPTION =
   "Name the block to break, not the item wanted: cobblestone and cobbled_deepslate are the no-silk-touch drops of stone and deepslate, which are almost everywhere underground, while naturally placed cobblestone is structure-bound and most often the walls of a dungeon around a spawner. " +
   "For general collection tasks, prefer count greater than 1 without an exact x/y/z target; use exact coordinates only when that specific block matters. " +
   "With exact coordinates, omit count or set it to 1; larger counts are rejected.";
-export const MAX_COLLECT_BLOCKS = 32;
+export const MAX_COLLECT_BLOCKS = 64;
 export const NON_MINEABLE_FLUIDS = new Set(["water", "lava", "bubble_column"]);
 /**
  * How many blocks past the request may be broken before the run gives up.

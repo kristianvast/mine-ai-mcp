@@ -1,0 +1,13 @@
+FROM node:22-bookworm
+RUN npm install -g bun@1.4.4
+WORKDIR /app
+COPY package.json bun.lock ./
+RUN bun install --production --frozen-lockfile
+COPY scripts/mc-26.3.sh scripts/
+RUN sh scripts/mc-26.3.sh \
+  && bun -e 'const md=require("minecraft-data")("26.3"), mp=require("minecraft-protocol"); if (!md || !mp.supportedVersions.includes("26.3")) throw new Error("26.3 support missing");'
+COPY src src
+COPY scripts/host.sh scripts/
+RUN chmod 755 scripts/host.sh
+EXPOSE 25575
+CMD ["bash", "scripts/host.sh"]

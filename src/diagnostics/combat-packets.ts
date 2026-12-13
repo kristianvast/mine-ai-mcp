@@ -1,20 +1,27 @@
-import type { Bot } from "mineflayer";
 import { z } from "zod";
+import type { Bot } from "mineflayer";
 import type { IncidentRecorder } from "./incident-recorder.js";
 
 const rotation = z.object({ yaw: z.number(), pitch: z.number() });
-const outgoing: Record<string, z.ZodType> = {
-  use_item: z.object({ hand: z.number(), sequence: z.number(), rotation: z.object({ x: z.number(), y: z.number() }) }),
-  block_dig: z.object({ status: z.literal(5), sequence: z.number().optional() }),
-  look: rotation,
-  position_look: rotation.extend({ x: z.number(), y: z.number(), z: z.number() }),
-  held_item_slot: z.object({ slotId: z.number() }),
-  arm_animation: z.object({ hand: z.number() }),
-  entity_action: z.object({ entityId: z.number(), actionId: z.number() }),
-};
+function outgoingSchemas(releaseUseItemStatus: number): Record<string, z.ZodType> {
+  return {
+    use_item: z.object({ hand: z.number(), sequence: z.number(), rotation: z.object({ x: z.number(), y: z.number() }) }),
+    block_dig: z.object({ status: z.literal(releaseUseItemStatus), sequence: z.number().optional() }),
+    look: rotation,
+    position_look: rotation.extend({ x: z.number(), y: z.number(), z: z.number() }),
+    held_item_slot: z.object({ slotId: z.number() }),
+    arm_animation: z.object({ hand: z.number() }),
+    entity_action: z.object({ entityId: z.number(), actionId: z.number() }),
+  };
+}
 
 /** Observe protocol writes, never change them. A returned write is not server acknowledgement. */
 export function observeCombatPackets(bot: Bot, recorder: IncidentRecorder, flagsIndex: number) {
+  const shiftedPlayerActions =
+    typeof bot.supportFeature === "function" &&
+    Reflect.apply(bot.supportFeature, bot, ["playerActionHasChangeDestroyDirection"]) === true;
+  const releaseUseItemStatus = shiftedPlayerActions ? 6 : 5;
+  const outgoing = outgoingSchemas(releaseUseItemStatus);
   let order = 0;
   type Command = { atMs: number; order: number; packet: string; fields: unknown };
   let lastUse: Command | null = null;
@@ -54,7 +61,7 @@ export function observeCombatPackets(bot: Bot, recorder: IncidentRecorder, flags
     if (!active) return originalWrite.call(this, name, params);
     const schema = outgoing[name];
     // Other digging actions are already represented by navigation events.
-    const parsed = name === "block_dig" && Reflect.get(params, "status") !== 5
+    const parsed = name === "block_dig" && Reflect.get(params, "status") !== releaseUseItemStatus
       ? null : schema?.safeParse(params);
     const entry = parsed?.success ? record("outgoing", name, parsed.data, "write_requested") : null;
     if (parsed && !parsed.success)

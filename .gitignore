@@ -22,3 +22,6 @@ private/
 # Editor and OS files
 .DS_Store
 Thumbs.db
+
+# Third-party schematics: download from the source in each schematic.json
+schematics/*/*.litematic

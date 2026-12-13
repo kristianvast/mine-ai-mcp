@@ -34,6 +34,7 @@ const activitySchema = z.object({
 export type RuntimeActivity = z.infer<typeof activitySchema>;
 export const runtimeMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("ready"), port: z.number().int().positive() }),
+  z.object({ kind: z.literal("leave"), rejoinAfterMs: z.number().int().positive() }),
   z.object({
     kind: z.literal("heartbeat"),
     sequence: z.number().int(),

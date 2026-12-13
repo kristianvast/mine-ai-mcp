@@ -140,7 +140,12 @@ eight block kinds and lists, for each, the nearest matches across every loaded
 chunk with their distance and the blocks above and below; the count found is
 reported whatever the `limit`, which defaults to twelve per name. `box` reads every cell
 of a small box around a point, drawn as one grid per layer with a legend, up to
-nine across and seven high. `cells` reads exact cells. Every block is reported
+nine across and seven high. `cells` reads exact cells. `build` reads a whole
+structure's bounding box, up to 48 across and 40 high, once, and draws from that
+one read a top view (the highest block of each column), each of the four outside
+faces as a viewer standing outside it sees them (the first non-air block along
+the line of sight, left to right as the viewer sees it), optional floor-plan
+slices, and a count of every non-air block. Every block is reported
 with its name and whether it is solid, open, or liquid, and a liquid's source or
 flowing level. Success proves the report came from the live loaded world; a
 name Minecraft has no block for fails the read. Defined in
@@ -338,6 +343,49 @@ holding another block, nothing to place against, block not carried, would seal
 the bot in, or refused — and the materials short. Sending the same structure
 again resumes or audits it. Defined in
 [src/actions/build-structure/contract.ts](../../src/actions/build-structure/contract.ts).
+
+### `list_schematics`
+
+Use `list_schematics` to browse the library of community builds in
+[`schematics/`](../../schematics). Without `name` it lists every build with its
+size, tags, author, source, game version, and how many of its blocks the bots
+can place on this server; `query` keeps builds whose name, title, description or
+tags contain every word. With `name` it shows one build: its materials against
+what the bot carries, the blocks left out (no item of the same name to place,
+not a block on this server's version, or the second half of a door, bed or tall
+plant), the block states the bots place without (repeater delay, hinge side, a
+vertical facing; a redstone build may then not work), and its layers as
+top-down grids, north up and east right, one symbol per block state. `from_y`
+and `to_y` pick layers counted from the build's bottom layer 0; a long answer
+stops at a character budget and names the next `from_y`. Bots read the layers
+for ideas and build their own version with `build_structure`, or place it with
+`build_schematic`. Library folders that fail to load are listed with the
+reason rather than hiding the rest. Defined in
+[src/actions/list-schematics/contract.ts](../../src/actions/list-schematics/contract.ts).
+
+### `build_schematic`
+
+Use `build_schematic` to place a library build, exactly or adapted. `origin` is
+where the placed build's lowest north-west corner goes, `rotation` turns it
+clockwise seen from above (0, 90, 180 or 270), and `mirror` flips it east to
+west first; facing and axis turn with it. `replace` swaps blocks, `skip` leaves
+blocks out, and `from_y`/`to_y` build some of its layers, each at its own
+height above `origin`. A swapped block keeps only the orientation it has, so
+stairs swapped for planks are placed plain. Cells go to the `build_structure`
+builder lowest first in batches of up to 1024, at most 8192 per request; the
+build stops at the first batch it cannot finish and reports the combined audit,
+`[SCHEMATIC_STOPPED]`, and the batches built. Sending the same request again
+resumes, since cells already right are left alone. An unknown build reports
+`[SCHEMATIC_UNAVAILABLE]`, a request with no placeable cells
+`[SCHEMATIC_NOTHING_TO_BUILD]`, and one over the cap `[SCHEMATIC_TOO_LARGE]`.
+Defined in
+[src/actions/build-schematic/contract.ts](../../src/actions/build-schematic/contract.ts).
+
+A library build is a folder `schematics/<name>/` holding one `.litematic`,
+`.schem` (Sponge v2 or v3) or `.nbt` (structure block) file and a
+`schematic.json` with `title`, `description`, `tags`, `author`, `source` (a URL),
+`minecraft_version` and optional `notes`. Legacy `.schematic` files from before
+1.13 are refused. Size and materials always come from the file.
 
 ### `activate_portal`
 

@@ -1,12 +1,18 @@
 import { z } from "zod";
 import { registryNameSchema } from "../registry-name.js";
+import {
+  BLOCK_AXES,
+  BLOCK_HALVES,
+  HORIZONTAL_FACINGS,
+  type BlockOrientation,
+} from "../../world/block-orientation.js";
 
 export const BUILD_STRUCTURE = "build_structure" as const;
 export const BUILD_STRUCTURE_DESCRIPTION =
   "Build a structure given as cells, each an absolute x, y, z and a carried block name, or air for a cell to dig clear, or as a nether portal frame using 10 obsidian and 4 cobblestone corner supports at an interior corner with its interior kept clear. Places every cell it can reach from where the bot stands, walks within reach of the rest lowest first, never builds itself in, and reports what was placed, dug, and short, and why each cell still wrong was left: holding another block, nothing to place against, its block not carried, would seal the bot in, or refused. Required tool-tier loss stops with partial progress by default; on_tool_loss=continue keeps the same build running. Sending the same structure again resumes or audits it.";
 
 /** How many cells one build may describe; a portal preset is twenty and a small shelter under a hundred. */
-export const MAX_STRUCTURE_CELLS = 256;
+export const MAX_STRUCTURE_CELLS = 1024;
 
 const coordinate = (axis: string) => z.number().int().safe().describe(`Absolute ${axis} coordinate.`);
 
@@ -17,6 +23,17 @@ export const structureCellSchema = z.strictObject({
   block_name: registryNameSchema.describe(
     "Block registry name carried as an item, such as cobblestone; air asks for the cell to be dug clear.",
   ),
+  facing: z
+    .enum(HORIZONTAL_FACINGS)
+    .optional()
+    .describe(
+      "Direction an oriented block faces: a stair's tall back side, a door's or gate's facing, a furnace's or chest's front. A roof stair on the north slope faces south.",
+    ),
+  half: z
+    .enum(BLOCK_HALVES)
+    .optional()
+    .describe("top for an upside-down stair or trapdoor or an upper slab; bottom for the normal lower half."),
+  axis: z.enum(BLOCK_AXES).optional().describe("Axis a log, pillar or beam lies along: y upright, x or z horizontal."),
 });
 
 export const portalFrameRequestSchema = z.strictObject({
@@ -50,6 +67,7 @@ export interface StructureCell {
   readonly y: number;
   readonly z: number;
   readonly blockName: string;
+  readonly orientation?: BlockOrientation;
 }
 
 export interface BuildStructureRequest {
@@ -85,7 +103,20 @@ export function portalFrameCells(frame: z.output<typeof portalFrameRequestSchema
 export function parseBuildStructureRequest(input: unknown): BuildStructureRequest {
   const value = buildStructureInputSchema.parse(input ?? {});
   const cells: StructureCell[] = [
-    ...(value.blocks ?? []).map((cell) => ({ x: cell.x, y: cell.y, z: cell.z, blockName: cell.block_name })),
+    ...(value.blocks ?? []).map((cell): StructureCell => {
+      const orientation: BlockOrientation = {
+        ...(cell.facing && { facing: cell.facing }),
+        ...(cell.half && { half: cell.half }),
+        ...(cell.axis && { axis: cell.axis }),
+      };
+      return {
+        x: cell.x,
+        y: cell.y,
+        z: cell.z,
+        blockName: cell.block_name,
+        ...(Object.keys(orientation).length > 0 && { orientation }),
+      };
+    }),
     ...(value.portal_frame ? portalFrameCells(value.portal_frame) : []),
   ];
   if (cells.length === 0) throw new Error("A structure needs blocks or a portal_frame.");
@@ -98,6 +129,9 @@ export function parseBuildStructureRequest(input: unknown): BuildStructureReques
     const existing = byCell.get(key);
     if (existing && existing.blockName !== cell.blockName) {
       throw new Error(`Cell ${key} is asked to be both ${existing.blockName} and ${cell.blockName}.`);
+    }
+    if (existing && JSON.stringify(existing.orientation ?? {}) !== JSON.stringify(cell.orientation ?? {})) {
+      throw new Error(`Cell ${key} is asked to hold ${cell.blockName} in two orientations.`);
     }
     byCell.set(key, cell);
   }
@@ -156,10 +190,13 @@ export const structureAuditSchema = z.strictObject({
   complete: z.boolean(),
 });
 
+/** The view_blocks `build` drawing of the structure and a margin around it, taken once the build settled. */
+const lookSchema = z.string().optional();
+
 export const buildStructureResultSchema = z.discriminatedUnion("status", [
-  z.strictObject({ status: z.literal("succeeded"), structure: structureAuditSchema }),
-  z.strictObject({ status: z.literal("partial"), error: z.string(), structure: structureAuditSchema.nullable() }),
-  z.strictObject({ status: z.literal("failed"), error: z.string(), structure: structureAuditSchema.nullable() }),
+  z.strictObject({ status: z.literal("succeeded"), structure: structureAuditSchema, look: lookSchema }),
+  z.strictObject({ status: z.literal("partial"), error: z.string(), structure: structureAuditSchema.nullable(), look: lookSchema }),
+  z.strictObject({ status: z.literal("failed"), error: z.string(), structure: structureAuditSchema.nullable(), look: lookSchema }),
 ]);
 
 export type StructureAudit = z.output<typeof structureAuditSchema>;
@@ -172,4 +209,6 @@ export const buildStructureOutcomes = {
     (missing ? `; short of ${missing}` : "") +
     ".",
   stopped: (reason: string) => `[BUILD_STOPPED] The build stopped: ${reason}.`,
+  noOrientation: (blockName: string, property: string) =>
+    `[BUILD_NO_ORIENTATION] ${blockName} has no ${property} to set; leave ${property} off for this block.`,
 } as const;

@@ -1,7 +1,6 @@
 import { executionCheckpointSchema } from "../checkpoint-schemas.js";
 import type { Bot } from "mineflayer";
 import { formatWithOptions, inspect } from "node:util";
-import { Vec3 } from "vec3";
 import { defineAction } from "../action.js";
 import { markdownCodeBlock } from "../markdown.js";
 import {
@@ -15,24 +14,9 @@ import {
   type DebugExecuteJavaScriptRequest,
   type DebugExecuteJavaScriptResult,
 } from "./contract.js";
+import { runProgram, untilStopped, type ProgramConsole } from "./program.js";
 
-interface CapturedConsole {
-  readonly log: (...values: unknown[]) => void;
-  readonly info: (...values: unknown[]) => void;
-  readonly warn: (...values: unknown[]) => void;
-  readonly error: (...values: unknown[]) => void;
-  readonly debug: (...values: unknown[]) => void;
-  readonly dir: (...values: unknown[]) => void;
-}
-
-type DebugProgram = (bot: Bot, Vec3Constructor: typeof Vec3, console: CapturedConsole) => Promise<unknown>;
-type AsyncFunctionConstructor = new (...argumentsAndBody: string[]) => DebugProgram;
-
-// JavaScript does not publish AsyncFunction as a global constructor. This is
-// the platform seam that obtains it while keeping the compiled program typed.
-const AsyncFunction = Object.getPrototypeOf(async () => undefined).constructor as AsyncFunctionConstructor;
-
-const INSPECT_OPTIONS = Object.freeze({
+export const INSPECT_OPTIONS = Object.freeze({
   colors: false,
   depth: 8,
   maxArrayLength: 200,
@@ -47,16 +31,16 @@ function bounded(text: string, limit: number): string {
   return `${text.slice(0, Math.max(0, limit - marker.length))}${marker}`;
 }
 
-function render(value: unknown): string {
+export function render(value: unknown): string {
   return bounded(inspect(value, INSPECT_OPTIONS), DEBUG_RENDERED_VALUE_MAX_CHARS);
 }
 
-function renderError(cause: unknown): string {
+export function renderError(cause: unknown): string {
   const detail = cause instanceof Error ? cause.stack || cause.message : render(cause);
   return bounded(detail, DEBUG_RENDERED_VALUE_MAX_CHARS);
 }
 
-function captureConsole(): { readonly console: CapturedConsole; readonly lines: string[] } {
+function captureConsole(): { readonly console: ProgramConsole; readonly lines: string[] } {
   const lines: string[] = [];
   let usedCharacters = 0;
   let truncated = false;
@@ -92,26 +76,40 @@ function captureConsole(): { readonly console: CapturedConsole; readonly lines: 
 export async function executeDebugJavaScript(
   bot: Bot,
   request: DebugExecuteJavaScriptRequest,
+  signal?: AbortSignal,
+  scriptDirs: readonly string[] = [],
 ): Promise<DebugExecuteJavaScriptResult> {
   const capture = captureConsole();
+  const stop = new AbortController();
+  const timer = setTimeout(
+    () => stop.abort(new Error(`[DEBUG_TIMEOUT] The program ran past ${request.timeout_ms} ms and was stopped.`)),
+    request.timeout_ms,
+  );
+  const cancel = () => stop.abort(signal?.reason ?? new Error("The program was cancelled."));
+  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
   try {
-    const program = new AsyncFunction(
-      "bot",
-      "Vec3",
-      "console",
-      `"use strict";\n${request.code}\n//# sourceURL=debug_execute_javascript.mcp.js`,
-    );
-    const value = await program(bot, Vec3, capture.console);
+    const running = runProgram(request.code, "debug_execute_javascript.mcp.js", {
+      bot,
+      console: capture.console,
+      scriptDirs,
+      stop: stop.signal,
+    });
+    const value = await untilStopped(running, stop.signal);
     return {
       status: "succeeded",
       execution: { value: render(value), logs: capture.lines },
     };
   } catch (cause) {
-    return {
-      status: "failed",
-      error: renderError(cause),
-      execution: { value: "<program threw before returning>", logs: capture.lines },
-    };
+    const execution = { value: "<program threw before returning>", logs: capture.lines };
+    if (!stop.signal.aborted) return { status: "failed", error: renderError(cause), execution };
+    // Movement keys the program held are released by the next action's body preparation; digging is not.
+    bot.stopDigging();
+    const error = renderError(stop.signal.reason);
+    return signal?.aborted ? { status: "cancelled", error, execution } : { status: "failed", error, execution };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
   }
 }
 
@@ -127,7 +125,7 @@ export function formatDebugExecuteJavaScriptResult(result: DebugExecuteJavaScrip
 }
 
 /** Define the opt-in host-debug action. */
-export function createDebugExecuteJavaScriptAction(bot: Bot) {
+export function createDebugExecuteJavaScriptAction(bot: Bot, scriptDirs: readonly string[] = []) {
   return defineAction({
     checkpointSchema: executionCheckpointSchema,
     name: DEBUG_EXECUTE_JAVASCRIPT,
@@ -143,6 +141,6 @@ export function createDebugExecuteJavaScriptAction(bot: Bot) {
       openWorldHint: true,
     },
     parse: (input: unknown) => debugExecuteJavaScriptInputSchema.parse(input ?? {}),
-    execute: (request) => executeDebugJavaScript(bot, request),
+    execute: (request, context) => executeDebugJavaScript(bot, request, context.signal, scriptDirs),
   });
 }

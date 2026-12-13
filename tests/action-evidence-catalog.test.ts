@@ -17,7 +17,7 @@ const tour = fileURLToPath(new URL("../tools/action-evidence/action-catalog.yaml
  * host publishes, without a server.
  */
 test("the evidence tour calls every published tool exactly once", async () => {
-  const published = describeActionTools().filter((tool) => !tool.debugOnly).map((tool) => tool.name);
+  const published = describeActionTools().filter((tool) => !tool.debugOnly && !tool.screenshotsOnly).map((tool) => tool.name);
   const { steps } = evidenceParamsSchema.parse((await loadScenario(tour)).params);
   assert.deepEqual(catalogueGaps(published, steps), []);
 });

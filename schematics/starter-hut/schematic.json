@@ -1,0 +1,12 @@
+{
+  "title": "Starter cobblestone hut",
+  "description": "A 5x5 one-room cobblestone hut with an oak plank roof, a south-facing oak door, two glass windows and a torch. Small enough to build from early survival materials.",
+  "tags": [
+    "house",
+    "starter",
+    "shelter"
+  ],
+  "author": "mine-ai-mcp",
+  "source": "https://github.com/aibengineering/mine-ai-mcp",
+  "minecraft_version": "1.21.4"
+}

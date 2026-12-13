@@ -17,6 +17,8 @@ import {
 } from "./runtime-liveness.js";
 import type { OperatorNotices } from "./operator-notices.js";
 
+const LEAVE_TOOL = "leave_server";
+
 const envelopeSchema = z.object({
   id: z.union([z.string(), z.number()]).optional(),
   method: z.string().optional(),
@@ -42,6 +44,8 @@ interface RuntimeFailure {
 type RuntimeState =
   | { kind: "starting" }
   | { kind: "ready"; port: number }
+  /** The bot left the server on request; a fresh runtime starts at `rejoinAt` (performance time). */
+  | { kind: "rejoining"; rejoinAt: number }
   | { kind: "failing" }
   | { kind: "failed"; failure: RuntimeFailure };
 
@@ -84,6 +88,7 @@ export async function startMcpSupervisor(options: McpSupervisorOptions) {
   let stopping = false;
   let closing: Promise<void> | null = null;
   let child: ChildProcess | null = null;
+  let respawn: NodeJS.Timeout | null = null;
   const pending = new Set<PendingRequest>();
   let activity: RuntimeActivity | null = null;
   let heartbeat: Extract<z.infer<typeof runtimeMessageSchema>, { kind: "heartbeat" }> | null = null;
@@ -169,7 +174,14 @@ export async function startMcpSupervisor(options: McpSupervisorOptions) {
     notices.stderr(`[minecraft-supervisor] ${JSON.stringify(failure)}`);
   };
 
-  const app = createMcpExpressApp({ host: options.host, allowedHosts: ["127.0.0.1", "localhost", "[::1]"] });
+  const extraAllowedHosts = (process.env.MCP_ALLOWED_HOSTS ?? "friday-host")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  const app = createMcpExpressApp({
+    host: options.host,
+    allowedHosts: ["127.0.0.1", "localhost", "[::1]", ...extraAllowedHosts],
+  });
   app.use((request, response) => {
     if (request.method === "GET" && request.path === "/diagnostics/runtime") {
       response.json({ state: state.kind, heartbeatAgeMs: performance.now() - lastHeartbeat, activity, heartbeat });
@@ -189,12 +201,14 @@ export async function startMcpSupervisor(options: McpSupervisorOptions) {
         minecraft: { connected: false },
         error: failure
           ? `[${failure.code}] ${failure.message}`
-          : "Minecraft runtime is starting or saving its failure.",
+          : state.kind === "rejoining"
+            ? "The bot left the Minecraft server on request and rejoins shortly."
+            : "Minecraft runtime is starting or saving its failure.",
       });
       return;
     }
     const body = request.body === undefined ? undefined : JSON.stringify(request.body);
-    const headers = { ...request.headers };
+    const headers = { ...request.headers, host: `127.0.0.1:${state.port}` };
     delete headers["transfer-encoding"];
     if (body !== undefined) headers["content-length"] = String(Buffer.byteLength(body));
     const upstream = httpRequest({
@@ -221,13 +235,15 @@ export async function startMcpSupervisor(options: McpSupervisorOptions) {
     });
     upstream.on("error", (error) => {
       if (!pending.has(entry)) return; // A cancelled HTTP request does not mean the runtime failed.
-      if (state.kind === "failed") answerFailure(response, entry.id, state.failure);
+      if (state.kind === "rejoining") response.destroy();
+      else if (state.kind === "failed") answerFailure(response, entry.id, state.failure);
       else if (state.kind !== "failing" && !stopping)
         void fail("RUNTIME_EXITED", `Runtime transport failed: ${error.message}`);
     });
     response.once("close", () => {
       pending.delete(entry);
       upstream.destroy();
+      if (entry.tool === LEAVE_TOOL) leaveOnceAnswered();
     });
     upstream.end(body);
   });
@@ -241,32 +257,64 @@ export async function startMcpSupervisor(options: McpSupervisorOptions) {
       resolve();
     });
   });
-  child = spawn(options.executable, [...options.args], {
-    windowsHide: true,
-    stdio: ["ignore", "inherit", "inherit", "ipc"],
-  });
-  child.on("message", (raw: unknown) => {
-    const parsed = runtimeMessageSchema.safeParse(raw);
-    if (!parsed.success || state.kind === "failed" || state.kind === "failing") return;
-    const event = parsed.data;
-    if (event.kind !== "ready") activity = event.activity;
-    recorder.record(event.kind, event);
-    if (event.kind === "heartbeat") {
-      lastHeartbeat = performance.now();
-      heartbeat = event;
-    }
-    if (event.kind === "ready") state = { kind: "ready", port: event.port };
-  });
-  child.once("error", (error) => {
-    void fail("RUNTIME_EXITED", error.message);
-  });
-  child.once("exit", (code, signal) => {
-    void fail("RUNTIME_EXITED", `Runtime exited: code=${code}, signal=${signal}.`);
-  });
+  const spawnRuntime = () => {
+    const runtime = spawn(options.executable, [...options.args], {
+      windowsHide: true,
+      stdio: ["ignore", "inherit", "inherit", "ipc"],
+    });
+    child = runtime;
+    runtime.on("message", (raw: unknown) => {
+      const parsed = runtimeMessageSchema.safeParse(raw);
+      if (!parsed.success || state.kind === "failed" || state.kind === "failing" || state.kind === "rejoining") return;
+      const event = parsed.data;
+      recorder.record(event.kind, event);
+      if (event.kind === "ready") state = { kind: "ready", port: event.port };
+      else if (event.kind === "leave") beginRejoin(event.rejoinAfterMs);
+      else {
+        activity = event.activity;
+        if (event.kind === "heartbeat") {
+          lastHeartbeat = performance.now();
+          heartbeat = event;
+        }
+      }
+    });
+    runtime.once("error", (error) => {
+      if (state.kind !== "rejoining") void fail("RUNTIME_EXITED", error.message);
+    });
+    runtime.once("exit", (code, signal) => {
+      if (state.kind === "rejoining") scheduleRespawn(state.rejoinAt);
+      else void fail("RUNTIME_EXITED", `Runtime exited: code=${code}, signal=${signal}.`);
+    });
+  };
+  // The leave reply travels back through this proxy, so the runtime is only
+  // stopped once no leave call is still waiting on it.
+  const leaveOnceAnswered = () => {
+    if (state.kind !== "rejoining" || [...pending].some((entry) => entry.tool === LEAVE_TOOL)) return;
+    const leaving = child;
+    leaving?.kill("SIGTERM");
+    setTimeout(() => leaving?.kill("SIGKILL"), unresponsiveMs).unref();
+  };
+  const beginRejoin = (rejoinAfterMs: number) => {
+    state = { kind: "rejoining", rejoinAt: performance.now() + rejoinAfterMs };
+    activity = null;
+    leaveOnceAnswered();
+  };
+  const scheduleRespawn = (rejoinAt: number) => {
+    respawn = setTimeout(() => {
+      respawn = null;
+      if (stopping) return;
+      state = { kind: "starting" };
+      lastHeartbeat = observationResumedAt = performance.now();
+      heartbeat = null;
+      spawnRuntime();
+    }, Math.max(0, rejoinAt - performance.now()));
+  };
+  spawnRuntime();
   const watchdog = setInterval(() => {
     const now = performance.now();
     watchdogDelayMs = Math.max(0, now - lastWatchdogTick - RUNTIME_HEARTBEAT_MS);
     lastWatchdogTick = now;
+    if (state.kind === "rejoining") return;
     // A watchdog that missed its own liveness window cannot attribute that
     // gap to the child. Resume observation before judging it; queued IPC and
     // a child recovering from the same scheduling pause get a full window.
@@ -287,6 +335,7 @@ export async function startMcpSupervisor(options: McpSupervisorOptions) {
   const stop = async () => {
     stopping = true;
     clearInterval(watchdog);
+    if (respawn) clearTimeout(respawn);
     if (child?.pid !== undefined && child.exitCode === null && child.signalCode === null) {
       const stopped = new Promise<void>((resolve) => child!.once("exit", () => resolve()));
       child.kill("SIGTERM");
@@ -308,5 +357,13 @@ export async function startMcpSupervisor(options: McpSupervisorOptions) {
     await recorder.flush();
   };
   const close = () => (closing ??= stop());
-  return { server, child, close, [Symbol.asyncDispose]: close };
+  return {
+    server,
+    /** The runtime process currently owned; a rejoin replaces it. */
+    get child(): ChildProcess {
+      return child!;
+    },
+    close,
+    [Symbol.asyncDispose]: close,
+  };
 }

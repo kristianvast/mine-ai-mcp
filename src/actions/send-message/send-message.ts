@@ -1,5 +1,6 @@
 import { executionCheckpointSchema } from "../checkpoint-schemas.js";
 import type { Bot, BotEvents } from "mineflayer";
+import { waitForPostSpawnChatCooldown } from "../../server/paper-26-3.js";
 import { defineAction, type ActionContext } from "../action.js";
 import { markdownCodeBlock } from "../markdown.js";
 import {
@@ -28,6 +29,7 @@ export async function sendMessage(
   context: ActionContext,
 ): Promise<SendMessageResult> {
   context.signal?.throwIfAborted();
+  await waitForPostSpawnChatCooldown(bot, context.signal);
   const delivery = await observePublicMessage(bot, request.message, context);
   switch (delivery.kind) {
     case "observed":
@@ -107,7 +109,7 @@ export function createSendMessageAction(bot: Bot) {
     inputSchema: sendMessageInputSchema,
     resultSchema: sendMessageResultSchema,
     formatResult: formatSendMessageResult,
-    execution: { kind: "task" },
+    execution: { kind: "control" },
     annotations: {
       destructiveHint: false,
       idempotentHint: false,

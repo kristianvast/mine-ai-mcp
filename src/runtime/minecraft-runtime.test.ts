@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { Vec3 } from "vec3";
+import { defineAction, actionResultSchema } from "../actions/action.js";
 import { readRecentEventsResultSchema } from "../actions/read-recent-events/contract.js";
 import { ExecutionScope } from "../execution/execution-scope.js";
 import { CombatExecution, combatExecutionSnapshotSchema } from "../survival/combat/execution.js";
@@ -375,12 +376,25 @@ test("death cancels the foreground action, records one event, and permits work a
   });
   t.after(() => runtime.close());
 
+  const hangingTask = defineAction({
+    name: "test_hanging_task",
+    description: "Synthetic foreground task for death cancellation test.",
+    inputSchema: z.strictObject({}),
+    resultSchema: actionResultSchema({}),
+    formatResult: () => "done",
+    execution: { kind: "task" },
+    parse: () => ({}),
+    execute: (_req, context) =>
+      new Promise((_resolve, reject) => {
+        context.signal?.addEventListener("abort", () => reject(context.signal?.reason ?? new Error("aborted")), { once: true });
+      }),
+  });
   const sendMessageAction = runtime.actions.find((action) => action.name === "send_message");
   const readEventsAction = runtime.actions.find((action) => action.name === "read_recent_events");
   assert.ok(sendMessageAction);
   assert.ok(readEventsAction);
 
-  const running = runtime.run(sendMessageAction, { message: "This will be interrupted" });
+  const running = runtime.run(hangingTask, {});
   assert.equal(runtime.status().busy, true);
   bot.emit("death");
 
@@ -413,8 +427,8 @@ test("adds unrestricted JavaScript execution only to an explicitly debug-enabled
   });
 
   assert.deepEqual(
-    runtime.actions.slice(-2).map((action) => action.name),
-    ["debug_set_pathfinder_telemetry", "debug_execute_javascript"],
+    runtime.actions.slice(-5).map((action) => action.name),
+    ["debug_set_pathfinder_telemetry", "debug_execute_javascript", "daemon_start", "daemon_stop", "daemon_list"],
   );
   await runtime.close();
 });
@@ -427,9 +441,9 @@ test("slows item use as vanilla does only when asked, and restores the bot's phy
       ...(vanillaItemUseMovement !== undefined && { vanillaItemUseMovement }),
       createCombatController: () => fakeCombat,
     });
-    assert.equal(bot.physics.itemUseSlowdown, vanillaItemUseMovement === true, String(vanillaItemUseMovement));
+    assert.equal(Reflect.get(bot.physics, "itemUseSlowdown"), vanillaItemUseMovement === true, String(vanillaItemUseMovement));
     await runtime.close();
-    assert.equal(bot.physics.itemUseSlowdown, false, "the bot outlives its runtime and keeps its own setting");
+    assert.equal(Reflect.get(bot.physics, "itemUseSlowdown"), false, "the bot outlives its runtime and keeps its own setting");
   }
 });
 

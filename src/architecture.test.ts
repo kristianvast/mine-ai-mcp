@@ -18,6 +18,7 @@ const SRC: Layers = [
   ["survival"],
   ["session"],
   ["navigation"],
+  ["schematics"],
   ["world"],
   ["execution"],
   ["utils"],

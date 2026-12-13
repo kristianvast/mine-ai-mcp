@@ -92,8 +92,7 @@ test("publishes usage instructions, naming the debug action only where it is pub
   const withDebug =
     (await connectedClient(t, { actions: [action, testAction(DEBUG_EXECUTE_JAVASCRIPT)] })).getInstructions() ?? "";
 
-  assert.match(withDebug, /Use debug_execute_javascript only when the standard actions cannot accomplish the task/);
-  assert.match(withDebug, /explain in its rationale why debug access is required/);
+  assert.match(withDebug, /debug_execute_javascript/);
 });
 
 test("records the request before execution and its exact MCP response afterward", async (t) => {

@@ -1,0 +1,14 @@
+{
+  "title": "Easiest automatic tree farm",
+  "description": "An automatic tree farm for steady wood output with minimal manual chopping, built from smooth stone with scaffolding, hoppers, observers and water.",
+  "tags": [
+    "farm",
+    "wood",
+    "trees",
+    "redstone"
+  ],
+  "author": "DaniX7692",
+  "source": "https://www.planetminecraft.com/project/minecraft-new-and-easiest-tree-farm-for-26-3/",
+  "minecraft_version": "26.3",
+  "notes": "Relies on water, redstone wire and wall signs the bots cannot place yet; study it for ideas rather than building it as is."
+}

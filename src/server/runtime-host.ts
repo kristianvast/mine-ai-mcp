@@ -14,11 +14,14 @@ import {
 } from "../bot-data/index.js";
 import { snapshotInventory } from "../bot-data/bot-status.js";
 import type { SourceIdentity } from "../diagnostics/incident-recorder.js";
+import type { LeaveServer } from "../actions/index.js";
 import { createMinecraftRuntime, type MinecraftRuntime } from "../runtime/minecraft-runtime.js";
 import type { HostOptions } from "./config.js";
 import { registerIncidentCaptureRoute } from "./incident-route.js";
 import { createMinecraftMcpServer } from "./mcp.js";
 import { processNotices, type OperatorNotices } from "./operator-notices.js";
+import { createChatFeed } from "../runtime/chat-feed.js";
+import { attachPaper263Fixes } from "./paper-26-3.js";
 
 const DEBUG_CONNECTION_TIMEOUT_MS = 24 * 60 * 60 * 1_000;
 
@@ -38,7 +41,12 @@ type ConnectionSettlement =
   | { readonly kind: "ready"; readonly connection: SpawnedActionHost }
   | { readonly kind: "failed"; readonly error: Error };
 
-async function connectBot(configuration: HostOptions): Promise<ConnectedBot> {
+/** A kick reason arrives as plain text or as a chat component, which `String` prints as `[object Object]`. */
+function kickReason(reason: unknown): string {
+  return typeof reason === "string" ? reason : JSON.stringify(reason);
+}
+
+async function connectBot(configuration: HostOptions, notices: OperatorNotices): Promise<ConnectedBot> {
   using resources = new DisposableStack();
   const bot = mineflayer.createBot({
     host: configuration.minecraftHost,
@@ -46,8 +54,10 @@ async function connectBot(configuration: HostOptions): Promise<ConnectedBot> {
     username: configuration.username,
     auth: configuration.auth,
     version: configuration.version,
+    checkTimeoutInterval: 60_000,
     ...BOT_PHYSICS_OPTIONS,
   });
+  attachPaper263Fixes(bot, notices);
   // Survival perception, navigation, and diagnostics each keep a permanent
   // respawn and physicsTick listener; the steady-state count sits just past
   // Node's default cap of ten, so raise it while keeping a finite ceiling
@@ -84,7 +94,7 @@ async function connectBot(configuration: HostOptions): Promise<ConnectedBot> {
     const kicked = (reason: unknown) =>
       finish({
         kind: "failed",
-        error: new Error(`Minecraft kicked ${configuration.username}: ${String(reason)}`),
+        error: new Error(`Minecraft kicked ${configuration.username}: ${kickReason(reason)}`),
       });
     const timer = setTimeout(
       () =>
@@ -137,9 +147,11 @@ export async function startRuntimeHost(
   source: SourceIdentity,
   configuration: HostOptions,
   notices: OperatorNotices = processNotices,
+  leaveServer?: LeaveServer,
 ): Promise<RuntimeHost> {
   await using resources = new AsyncDisposableStack();
-  const { bot, identity } = resources.use(await connectBot(configuration));
+  const { bot, identity } = resources.use(await connectBot(configuration, notices));
+  const chatFeed = createChatFeed();
   let connected = true;
   let running = false;
   let connectionFailure: Error | null = null;
@@ -166,7 +178,7 @@ export async function startRuntimeHost(
     runtime ? runtime.disconnect(failure.message) : connectionEnded(failure);
   bot.on("error", failedConnection);
   const kicked = (reason: unknown) =>
-    failedConnection(new Error(`Minecraft kicked ${configuration.username}: ${String(reason)}`));
+    failedConnection(new Error(`Minecraft kicked ${configuration.username}: ${kickReason(reason)}`));
   bot.on("kicked", kicked);
   resources.defer(() => {
     bot.off("error", failedConnection);
@@ -195,8 +207,14 @@ export async function startRuntimeHost(
       highlighter,
       botData: botDataOptions,
       debugExecuteJavaScript: configuration.debugExecuteJavaScript,
+      scriptDirs: configuration.scriptDirs,
+      screenshotDir: configuration.screenshotDir,
       vanillaItemUseMovement: configuration.vanillaItemUseMovement,
+      onIncomingMessage: (entry) => {
+        chatFeed.record(entry);
+      },
       onDisconnect: (reason) => connectionEnded(new Error(reason)),
+      leaveServer,
       incidents: {
         retention: configuration.incidentRetention,
         provenance: {
@@ -258,6 +276,11 @@ export async function startRuntimeHost(
   );
   httpServer.on("request", application.app);
   registerIncidentCaptureRoute(application.app, activeRuntime);
+  application.app.get("/chat/incoming", (request, response) => {
+    const rawSince = typeof request.query.since === "string" ? Number(request.query.since) : 0;
+    const since = Number.isFinite(rawSince) && rawSince > 0 ? Math.floor(rawSince) : 0;
+    response.json(chatFeed.since(since));
+  });
   // The highlighter answers its own feed; anything it does not own falls
   // through to the MCP routes untouched.
   application.app.use((request, response, next) => {

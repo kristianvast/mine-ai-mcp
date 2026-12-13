@@ -3,7 +3,7 @@ import test from "node:test";
 import { Vec3 } from "vec3";
 import { structureWorld } from "../../test-support/structure-world.js";
 import { parseBuildStructureRequest, portalFrameCells, type StructureCell } from "./contract.js";
-import { formatBuildStructureResult, buildStructure } from "./build-structure.js";
+import { formatBuildStructureResult, buildStructure, createBuildStructureAction } from "./build-structure.js";
 
 function cells(list: [number, number, number][], blockName = "cobblestone"): StructureCell[] {
   return list.map(([x, y, z]) => ({ x, y, z, blockName }));
@@ -83,6 +83,18 @@ test("a finished structure is reported complete with what was placed", async () 
   assert.equal(result.structure.placed, 2);
   assert.deepEqual(result.structure.left, []);
   assert.match(formatBuildStructureResult(result), /Every cell of the structure holds its block \(2 cells\)/);
+});
+
+test("the action ends by showing the built cells and their surroundings as a build drawing", async () => {
+  const { bot, physics } = structureWorld();
+  const action = createBuildStructureAction(bot, {} as never, physics);
+  const result = await action.execute!(action.parse({ blocks: [{ x: 2, y: 64, z: 0, block_name: "cobblestone" }] }), {});
+  assert.equal(result.status, "succeeded");
+  assert.match(result.look ?? "", /### Build from 0, 63, -2 to 4, 65, 2/);
+  assert.match(result.look ?? "", /cobblestone/);
+  const markdown = formatBuildStructureResult(result);
+  assert.match(markdown, /## How it looks now/);
+  assert.match(markdown, /North face, as seen from outside/);
 });
 
 test("the audit says why each wrong cell was left, naming the block in the way and the shortfall", async () => {

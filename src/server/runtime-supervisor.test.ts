@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -210,6 +211,28 @@ concurrentTests({
   "supervisor returns a saved failure when the runtime microtasks": () => supervisorSavesFailure("microtask"),
   "supervisor returns a saved failure when the runtime sse-hangs": () => supervisorSavesFailure("sse-hang"),
   "supervisor returns a saved failure when the runtime crashes": () => supervisorSavesFailure("crash"),
+  "a requested leave answers, stops the runtime, and rejoins with a fresh one instead of failing": async () => {
+    await using run = await supervised("rejoin");
+    const { supervisor, url } = run;
+    await whenHealthy(url);
+    const leaving = supervisor.child;
+    const exited = once(leaving, "exit");
+
+    const reply = await fetch(`${url}/leave`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 91, method: "tools/call", params: { name: "leave_server" } }),
+    });
+    assert.equal(await reply.text(), `left ${leaving.pid}`, "The leave reply reaches the caller before the runtime stops.");
+    await exited;
+
+    const gap = await fetch(`${url}/health`);
+    assert.equal(gap.status, 503);
+    assert.equal((await gap.json()).runtime.state, "rejoining");
+    await whenHealthy(url);
+    assert.notEqual(supervisor.child.pid, leaving.pid, "A fresh runtime answers after the rejoin.");
+    assert.deepEqual(run.failures, [], "A requested leave is not a runtime failure.");
+  },
   "a long operation with a live event loop is not timed out": async () => {
     await using run = await supervised("healthy");
     const { supervisor, url } = run;

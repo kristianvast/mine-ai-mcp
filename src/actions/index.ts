@@ -5,6 +5,7 @@
 import { createDiscardedItems } from "../world/watchers/discarded-items.js";
 import type { Action } from "./action.js";
 import { ACTION_CATALOG, type ActionDependencies } from "./catalog.js";
+import { createDaemons } from "./js-daemon/js-daemon.js";
 
 export type { ActionDependencies } from "./catalog.js";
 
@@ -15,10 +16,16 @@ export interface ActionCatalogOptions {
 export function createActions(dependencies: ActionDependencies, options: ActionCatalogOptions = {}) {
   // One registry, shared: the dropper records what it threw away and the hunt's
   // sweep reads the same set, so a deliberate discard is not picked back up.
-  const shared = { ...dependencies, discarded: createDiscardedItems() };
-  const actions: Action[] = ACTION_CATALOG.filter((entry) => !entry.debugOnly || options.debugExecuteJavaScript).map(
-    (entry) => entry.create(shared),
-  );
+  const shared = {
+    ...dependencies,
+    discarded: createDiscardedItems(),
+    daemons: createDaemons(dependencies.bot, dependencies.scriptDirs ?? []),
+  };
+  const actions: Action[] = ACTION_CATALOG.filter(
+    (entry) =>
+      (!entry.debugOnly || options.debugExecuteJavaScript) &&
+      (!entry.screenshotsOnly || dependencies.screenshotDir !== undefined),
+  ).map((entry) => entry.create(shared));
   return Object.freeze(actions);
 }
 
@@ -38,6 +45,8 @@ export * from "./drop-item/index.js";
 export * from "./eat-food/index.js";
 export * from "./explore-frontier/index.js";
 export * from "./hunt-mob/index.js";
+export * from "./leave-server/index.js";
+export * from "./js-daemon/index.js";
 export * from "./locate-stronghold/index.js";
 export * from "./markdown.js";
 export * from "./navigate/index.js";

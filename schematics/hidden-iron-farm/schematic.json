@@ -1,0 +1,15 @@
+{
+  "title": "Hidden iron farm house",
+  "description": "A normal-looking blacksmith shop with an automatic iron farm under the floor: three villagers sleep beside a zombie behind a trapdoor shutter, spawned iron golems are killed by lava, and a chest minecart carries the iron up to a chest behind the counter.",
+  "tags": [
+    "farm",
+    "iron",
+    "redstone",
+    "villagers",
+    "house"
+  ],
+  "author": "BotLetMeBuild",
+  "source": "https://www.planetminecraft.com/project/hidden-iron-farm-house-java-26-3-litematica-schematic/",
+  "minecraft_version": "26.3",
+  "notes": "Needs 3 villagers and a zombie added after building. Most of its blocks are the stone base; skip stone or build it in layer ranges to stay under the per-request cap."
+}

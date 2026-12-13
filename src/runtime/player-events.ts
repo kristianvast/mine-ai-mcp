@@ -1,31 +1,42 @@
 import type { Bot, BotEvents } from "mineflayer";
 import { recordEvent, type SqlBotData } from "../bot-data/index.js";
+import { isTeammateBot, type IncomingChatMessage } from "./chat-feed.js";
 import { deathMessage } from "../world/death-message.js";
 
 type PlayerMessageListener = BotEvents["chat"];
 type DeathListener = BotEvents["death"];
 type CancelForegroundAction = (reason: string) => unknown;
 
+export interface ObservePlayerEventsOptions {
+  readonly onIncomingMessage?: (entry: Omit<IncomingChatMessage, "id">) => void;
+}
+
 /** Persist queryable player events for the lifetime of one connected runtime. */
 export function observePlayerEvents(
   bot: Bot,
   data: SqlBotData,
   cancelForegroundAction: CancelForegroundAction,
+  options: ObservePlayerEventsOptions = {},
 ): () => void {
   const observeMessage =
     (channel: "chat" | "whisper"): PlayerMessageListener =>
     (username, message) => {
       const direction = username.toLowerCase() === bot.username.toLowerCase() ? "outgoing" : "incoming";
+      const observedAt = new Date().toISOString();
+      const addressed = direction === "incoming" && addressesUsername(message, bot.username);
+      if (direction === "incoming") {
+        options.onIncomingMessage?.({ observedAt, username, channel, message, addressed, teammate: isTeammateBot(username) });
+      }
       recordEvent(data, bot.username, {
         type: "player_message",
-        observedAt: new Date().toISOString(),
+        observedAt,
         summary: `${username}: ${message}`,
         payload: {
           username,
           channel,
           direction,
           message,
-          addressed: direction === "incoming" && addressesUsername(message, bot.username),
+          addressed,
         },
       });
     };

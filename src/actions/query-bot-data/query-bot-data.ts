@@ -115,8 +115,17 @@ function executeRead(database: DatabaseSync, sql: string): BotDataQueryResult {
 
     return botDataQueryResultSchema.parse(result(columns, rows, truncated));
   } catch (error) {
-    if (/not authorized|readonly|read-only/i.test(errorMessage(error))) {
+    const message = errorMessage(error);
+    if (/not authorized|readonly|read-only/i.test(message)) {
       throw new Error("SQL query rejected: only read-only SELECT and WITH statements are allowed.");
+    }
+    if (/\bno such (?:column|table):/i.test(message)) {
+      // Aliases, joins and CTEs make guessing a table from the error unreliable.
+      throw new Error(
+        `${message}. Check the real schema with: SELECT database_name, table_name, column_name FROM main.data_dictionary WHERE table_name = 'your_table'; ` +
+          "If the table name is unknown, list tables with: SELECT database_name, table_name FROM main.data_dictionary WHERE column_name IS NULL;",
+        { cause: error },
+      );
     }
     throw error;
   }

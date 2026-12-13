@@ -104,9 +104,20 @@ interface ActionContract<
   outputSchema: z.ZodType<ActionOutput<Name, Result>, ActionOutput<Name, Result>>;
   /** Present the action-owned evidence as useful Markdown. */
   formatResult(result: Result): string;
+  /**
+   * Split out images the client should see beside the Markdown. The result
+   * returned without them is what is formatted, logged and sent as JSON.
+   */
+  images?(result: Result): { readonly images: readonly ActionImage[]; readonly result: Result };
   annotations?: ToolAnnotations;
   /** Reject bad arguments before execution starts. */
   parse(input: unknown): Request;
+}
+
+export interface ActionImage {
+  /** Base64 image bytes. */
+  readonly data: string;
+  readonly mimeType: "image/png";
 }
 
 export type RequestExecution<Result extends ActionResult> = (context: ActionContext) => Promise<Result>;

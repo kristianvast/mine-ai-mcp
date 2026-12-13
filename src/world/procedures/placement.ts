@@ -6,6 +6,7 @@ import { carriedCount, settleInventoryCount } from "../watchers/inventory-count.
 import { recordCombatResourceReceipt } from "../../execution/combat-resource-receipts.js";
 import { blockClass } from "../block-class.js";
 import { isReplaceableForPlacement, type WorldBlock } from "../block-classification.js";
+import type { BlockHalf } from "../block-orientation.js";
 
 export type InventoryItem = ReturnType<Bot["inventory"]["items"]>[number];
 
@@ -13,7 +14,7 @@ interface PlacementOptionsBot extends Bot {
   _placeBlockWithOptions?: (
     support: WorldBlock,
     face: Vec3,
-    options: { forceLook: "ignore"; swingArm: "right" },
+    options: { forceLook: "ignore"; swingArm: "right"; half?: BlockHalf },
   ) => Promise<void>;
 }
 
@@ -24,10 +25,10 @@ interface PlacementOptionsBot extends Bot {
  * the head turns toward it over several ticks. For a face directly beneath the
  * feet that yaw is arbitrary, which spun the bot on every pillar block.
  */
-export function placeWithoutLooking(bot: Bot, support: WorldBlock, face: Vec3): Promise<void> {
+export function placeWithoutLooking(bot: Bot, support: WorldBlock, face: Vec3, half?: BlockHalf): Promise<void> {
   const placementBot = bot as PlacementOptionsBot;
   return placementBot._placeBlockWithOptions
-    ? placementBot._placeBlockWithOptions(support, face, { forceLook: "ignore", swingArm: "right" })
+    ? placementBot._placeBlockWithOptions(support, face, { forceLook: "ignore", swingArm: "right", ...(half && { half }) })
     : bot.placeBlock(support, face);
 }
 
@@ -39,6 +40,8 @@ export interface BlockPlacement {
   readonly matches: (block: WorldBlock) => boolean;
   /** The horizontal direction the player must face while placing an oriented block. */
   readonly lookDirection?: Position3;
+  /** Which half of a side face to click, which decides an upside-down stair or an upper slab. */
+  readonly half?: BlockHalf;
   readonly signal?: AbortSignal;
 }
 
@@ -125,7 +128,7 @@ export async function placeBlock(bot: Bot, placement: BlockPlacement): Promise<B
     const currentBlocker = occupiedCell(bot, cubeCell);
     if (currentBlocker) return { kind: "failed", error: currentBlocker };
     setSneaking(bot, true);
-    await placeWithoutLooking(bot, placement.support, face);
+    await placeWithoutLooking(bot, placement.support, face, placement.half);
   } catch (cause) {
     if (placement.signal?.aborted) throw cause;
     if (!isBlockUpdateTimeout(cause)) return { kind: "failed", error: message(cause) };
@@ -208,9 +211,11 @@ export function findPlacementSupport(
   bot: Bot,
   cell: Position3,
   accepts: (block: WorldBlock) => boolean = isSolid,
+  allowsOffset: (offset: Position3) => boolean = () => true,
 ): PlacementSupport | null {
   const position = asVec3(cell);
   for (const offset of SEAL_SUPPORTS) {
+    if (!allowsOffset(offset)) continue;
     const support = bot.blockAt(position.plus(offset));
     if (support && accepts(support)) return { support, face: offset.scaled(-1) };
   }

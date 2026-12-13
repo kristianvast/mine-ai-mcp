@@ -3,7 +3,7 @@ import type { Bot } from "mineflayer";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { type Action, type ActionOutput, type ActionResult, actionSqlQueries, createActions, StrongholdEyeFlights } from "../actions/index.js";
+import { type Action, type ActionOutput, type ActionResult, actionSqlQueries, createActions, type LeaveServer, StrongholdEyeFlights } from "../actions/index.js";
 import { AsyncActions, ExecutionStore } from "../runner/async-actions.js";
 import {
   readRequestIncidents,
@@ -52,6 +52,7 @@ import { observeCombatResourceEvents } from "./combat-resource-events.js";
 import { observeReflexActivity } from "./reflex-activity.js";
 import { observeBotStatus } from "./bot-status.js";
 import { observePlayerEvents } from "./player-events.js";
+import type { IncomingChatMessage } from "./chat-feed.js";
 import { snapshotTools } from "../world/tool-tiers.js";
 import type { ActionRunnerStatus } from "../session/body-owner.js";
 import { CombatPerception } from "../survival/perception/combat/observations.js";
@@ -60,6 +61,8 @@ export interface MinecraftRuntimeOptions {
   readonly botData: SqlBotDataOptions;
   readonly highlighter?: BlockHighlighter;
   readonly debugExecuteJavaScript?: boolean;
+  readonly scriptDirs?: readonly string[];
+  readonly screenshotDir?: string;
   /**
    * Move as the vanilla client does while an item is in use: a raised shield,
    * food or a drawn bow slows the bot to a fifth of its speed and stops it
@@ -67,7 +70,9 @@ export interface MinecraftRuntimeOptions {
    * the bot kept full speed behind its shield.
    */
   readonly vanillaItemUseMovement?: boolean;
+  readonly onIncomingMessage?: (entry: Omit<IncomingChatMessage, "id">) => void;
   readonly onDisconnect?: (reason: string) => void;
+  readonly leaveServer?: LeaveServer;
   /** A replacement receives the same perception, footing and budgets as every reflex. */
   readonly createCombatController?: typeof createCombatController;
   /** Optional field replacement for controlled navigation comparisons. */
@@ -321,9 +326,9 @@ export async function createMinecraftRuntime(
     bot.off("physicsTick", sampleProgress); bot.off("forcedMove", resetProgress);
     bot.off("death", resetProgress); bot.off("game", resetProgress);
   });
-  const itemUseSlowdown = bot.physics.itemUseSlowdown;
-  bot.physics.itemUseSlowdown = options.vanillaItemUseMovement === true;
-  resources.defer(() => { bot.physics.itemUseSlowdown = itemUseSlowdown; });
+  const itemUseSlowdown = Reflect.get(bot.physics, "itemUseSlowdown");
+  Reflect.set(bot.physics, "itemUseSlowdown", options.vanillaItemUseMovement === true);
+  resources.defer(() => { Reflect.set(bot.physics, "itemUseSlowdown", itemUseSlowdown); });
   const reflexes = resources.use(new ReflexDriver(bot, runner));
   const navigation = resources.use(createNavigationRuntime(bot));
   installMinecraftKnowledge(botData, bot.registry);
@@ -424,7 +429,11 @@ export async function createMinecraftRuntime(
   resources.defer(() => {
     bot.off("end", ended);
   });
-  resources.defer(observePlayerEvents(bot, botData, (reason) => runner.cancelActive(reason, { kind: "death" })));
+  resources.defer(
+    observePlayerEvents(bot, botData, (reason) => runner.cancelActive(reason, { kind: "death" }), {
+      onIncomingMessage: options.onIncomingMessage,
+    }),
+  );
   resources.defer(observeEquipmentEvents(bot, botData));
   resources.defer(observeBotStatus(bot, botData));
   let bodyDimension = bot.game.dimension;
@@ -451,6 +460,9 @@ export async function createMinecraftRuntime(
         const { owner, activeAction } = runner.status();
         return { owner, activeAction };
       },
+      leaveServer: options.leaveServer,
+      scriptDirs: options.scriptDirs,
+      screenshotDir: options.screenshotDir,
     },
     { debugExecuteJavaScript: options.debugExecuteJavaScript },
   );

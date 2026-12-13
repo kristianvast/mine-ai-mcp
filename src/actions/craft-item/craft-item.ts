@@ -212,7 +212,7 @@ async function craftBatch(
   if (initialPlan.kind !== "ready") return preparationFailureResult(initialPlan, { items: requestedItems });
   const station = providedTable
     ? { kind: "ready" as const, craftingTable: providedTable, usedCarriedTable: 0, craftingTablePlaced: undefined }
-    : await prepareCraftingStation(bot, items, initialPlan.plan.requiresCraftingTable, {
+    : await prepareCraftingStation(bot, items, initialPlan.plan, {
       signal: context.signal,
       timeoutMs: options.inventorySettleMs,
     });

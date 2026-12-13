@@ -51,6 +51,11 @@ const server = createServer(async (request, response) => {
   if (request.url === "/crash") {
     process.exit(23);
   }
+  if (request.url === "/leave") {
+    process.send?.({ kind: "leave", rejoinAfterMs: 1_000 });
+    response.end(`left ${process.pid}`);
+    return;
+  }
   if (request.url === "/sse-hang") {
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.write(": ready\n\n");

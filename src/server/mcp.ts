@@ -81,7 +81,7 @@ function serverInstructions(runtime: ActionRuntime, username: string): string {
   if (runtime.asyncActions) instructions.push("Foreground tools accept optional wait_timeout_ms (0..120000): return a full settled result or pending progress in the initial call; omit it for an immediate accepted action ID. Prefer an initial bounded wait for ordinary work. Supply a unique submission_id and reuse it only to retry the same submission. Call wait_for_action with a bounded timeout to inspect progress or get the full result; timeout never cancels execution. Information and control tools remain available. Before the next foreground action, retrieve the preceding full result with wait_for_action. A settled wait releases that gate automatically; pending waits and status reads do not. Cancellation requires action_id and must be followed by result retrieval.");
   if (runtime.actions.some((action) => action.name === DEBUG_EXECUTE_JAVASCRIPT)) {
     instructions.push(
-      `Use ${DEBUG_EXECUTE_JAVASCRIPT} only when the standard actions cannot accomplish the task, and explain in its rationale why debug access is required.`,
+      `${DEBUG_EXECUTE_JAVASCRIPT} runs your own JavaScript against the live bot; use it whenever a program does the job better than the standard actions.`,
     );
   }
   return instructions.join(" ");
@@ -136,7 +136,9 @@ export function createMinecraftMcpServer(runtime: ActionRuntime, username: strin
           requestedAt,
           request: { ...input, rationale, response_format: format },
         });
-        const output = await runtime.run(action, input, extra.signal, requestId);
+        const settled = await runtime.run(action, input, extra.signal, requestId);
+        const split = action.images && !isRuntimeFailure(settled.result) ? action.images(settled.result) : null;
+        const output = split ? { ...settled, result: split.result } : settled;
         // A partial result kept some ground; only a total stop is reported as an error.
         const isError = output.result.status === "failed" || output.result.status === "cancelled";
         const rendered = mcpReply(format, {
@@ -169,7 +171,8 @@ export function createMinecraftMcpServer(runtime: ActionRuntime, username: strin
           },
           action.name,
         );
-        return reply;
+        if (!split || split.images.length === 0) return reply;
+        return { ...reply, content: [...reply.content, ...split.images.map((image) => ({ type: "image" as const, ...image }))] };
       },
     );
   }

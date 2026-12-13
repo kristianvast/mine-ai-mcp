@@ -46,8 +46,8 @@ function fakeBot(placed: Record<string, Placed>, feet = new Vec3(0.5, 64, 0.5)) 
   );
 }
 
-test("a view needs at least one of find, box, or cells, dedupes names, and defaults the limit", () => {
-  assert.throws(() => parseViewBlocksRequest({}), /needs find, box, or cells/);
+test("a view needs at least one of find, box, cells, or build, dedupes names, and defaults the limit", () => {
+  assert.throws(() => parseViewBlocksRequest({}), /needs find, box, cells, or build/);
   const parsed = parseViewBlocksRequest({ find: { block_names: ["obsidian", "obsidian", "lava"] } });
   assert.deepEqual(parsed.find, { blockNames: ["obsidian", "lava"], limit: 12 });
   assert.equal(parsed.box, null);
@@ -61,7 +61,7 @@ test("find lists the nearest matches across what is loaded, with what is above a
     [key(3, 63, 0)]: { name: "stone" },
     [key(10, 64, 0)]: { name: "obsidian" },
   });
-  const result = viewBlocks(bot, { find: { blockNames: ["obsidian", "lava"], limit: 1 }, box: null, cells: [] });
+  const result = viewBlocks(bot, { find: { blockNames: ["obsidian", "lava"], limit: 1 }, box: null, cells: [], build: null });
   assert.equal(result.status, "succeeded");
   assert.deepEqual(result.blocks.find, [
     {
@@ -84,7 +84,7 @@ test("find lists the nearest matches across what is loaded, with what is above a
 });
 
 test("a name Minecraft has no block for fails the view rather than finding nothing", () => {
-  const result = viewBlocks(fakeBot({}), { find: { blockNames: ["unobtainium"], limit: 12 }, box: null, cells: [] });
+  const result = viewBlocks(fakeBot({}), { find: { blockNames: ["unobtainium"], limit: 12 }, box: null, cells: [], build: null });
   assert.equal(result.status, "failed");
   assert.match((result as { error: string }).error, /no block named unobtainium/);
 });
@@ -99,6 +99,7 @@ test("a box is drawn top layer first as one grid per layer with a legend", () =>
     find: null,
     box: { x: 4, y: 64, z: 4, halfWidth: 1, halfHeight: 1 },
     cells: [],
+    build: null,
   });
   assert.equal(result.status, "succeeded");
   const layers = result.blocks.box!.layers;
@@ -132,6 +133,7 @@ test("cells report shape, liquid level, and waterlogging", () => {
       { x: 5, y: 64, z: 1 },
       { x: 40, y: 64, z: 1 },
     ],
+    build: null,
   });
   assert.equal(result.status, "succeeded");
   assert.deepEqual(
@@ -149,4 +151,65 @@ test("cells report shape, liquid level, and waterlogging", () => {
   assert.match(markdown, /- 1, 64, 1: water \(source\)/);
   assert.match(markdown, /- 2, 64, 1: water \(flowing level 3\)/);
   assert.match(markdown, /- 3, 64, 1: oak_slab \(solid, waterlogged\)/);
+});
+
+test("a build view's corners are normalized and its size and floor plans are bounded", () => {
+  const parsed = parseViewBlocksRequest({ build: { from: { x: 4, y: 70, z: 9 }, to: { x: 1, y: 64, z: 2 }, floor_plans: [65, 68, 65] } });
+  assert.deepEqual(parsed.build, { minX: 1, minY: 64, minZ: 2, maxX: 4, maxY: 70, maxZ: 9, floorPlans: [68, 65] });
+  assert.throws(
+    () => parseViewBlocksRequest({ build: { from: { x: 0, y: 64, z: 0 }, to: { x: 48, y: 64, z: 0 } } }),
+    /at most 48 blocks along x and z/,
+  );
+  assert.throws(
+    () => parseViewBlocksRequest({ build: { from: { x: 0, y: 0, z: 0 }, to: { x: 0, y: 40, z: 0 } } }),
+    /at most 40 blocks high/,
+  );
+  assert.throws(
+    () => parseViewBlocksRequest({ build: { from: { x: 0, y: 64, z: 0 }, to: { x: 2, y: 66, z: 2 }, floor_plans: [70] } }),
+    /Floor plan y=70 is outside/,
+  );
+});
+
+test("a build view draws the top, each face as seen from outside, floor plans, and materials", () => {
+  const placed: Record<string, Placed> = {
+    [key(2, 65, 2)]: { name: "oak_log" },
+    [key(2, 66, 2)]: { name: "oak_log" },
+    [key(4, 65, 4)]: { name: "glass" },
+  };
+  for (let x = 2; x <= 4; x += 1) for (let z = 2; z <= 4; z += 1) placed[key(x, 64, z)] = { name: "stone" };
+  const request = parseViewBlocksRequest({ build: { from: { x: 2, y: 64, z: 2 }, to: { x: 4, y: 66, z: 4 }, floor_plans: [65] } });
+  const result = viewBlocks(fakeBot(placed), request);
+  assert.equal(result.status, "succeeded");
+  const view = result.blocks.build!;
+  assert.deepEqual(view.top.map((row) => row.blocks), [
+    ["oak_log", "stone", "stone"],
+    ["stone", "stone", "stone"],
+    ["stone", "stone", "glass"],
+  ]);
+  const face = (name: string) => view.elevations.find((elevation) => elevation.face === name)!;
+  // From the north, looking south, east is on the left: x runs 4..2.
+  assert.deepEqual([face("north").from, face("north").to], [4, 2]);
+  assert.deepEqual(face("north").rows.map((row) => [row.y, row.blocks]), [
+    [66, ["air", "air", "oak_log"]],
+    [65, ["glass", "air", "oak_log"]],
+    [64, ["stone", "stone", "stone"]],
+  ]);
+  assert.deepEqual(face("south").rows[1]!.blocks, ["oak_log", "air", "glass"]);
+  // From the east, looking west, south is on the left: z runs 4..2.
+  assert.deepEqual([face("east").from, face("east").to], [4, 2]);
+  assert.deepEqual(face("east").rows[1]!.blocks, ["glass", "air", "oak_log"]);
+  assert.deepEqual(face("west").rows[0]!.blocks, ["oak_log", "air", "air"]);
+  assert.deepEqual(view.floorPlans.map((plan) => [plan.y, plan.rows.map((row) => row.blocks)]), [
+    [65, [["oak_log", "air", "air"], ["air", "air", "air"], ["air", "air", "glass"]]],
+  ]);
+  assert.deepEqual(view.materials, [
+    { name: "stone", count: 9 },
+    { name: "oak_log", count: 2 },
+    { name: "glass", count: 1 },
+  ]);
+  const markdown = formatViewBlocksResult(result);
+  assert.match(markdown, /### Build from 2, 64, 2 to 4, 66, 4/);
+  assert.match(markdown, /North face, as seen from outside \(x 4\.\.2 left to right, y down\)/);
+  assert.match(markdown, /Floor plan at y=65/);
+  assert.match(markdown, /Materials: stone 9, oak_log 2, glass 1/);
 });

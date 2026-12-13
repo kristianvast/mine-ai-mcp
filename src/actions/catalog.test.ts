@@ -19,6 +19,8 @@ const PUBLISHED: ReadonlyArray<
   ["attack_dragon_perch", "resumable_task", false, true],
   ["shoot_dragon", "resumable_task", false, true],
   ["build_structure", "task", false, true],
+  ["build_schematic", "task", false, true],
+  ["list_schematics", "information", true, false],
   ["collect_block", "resumable_task", false, true],
   ["craft_item", "task", false, true],
   ["drop_item", "task", false, true],
@@ -40,7 +42,8 @@ const PUBLISHED: ReadonlyArray<
   ["raw_action", "task", false, true],
   ["query_bot_data", "information", true, null],
   ["read_recent_events", "information", true, false],
-  ["send_message", "task", false, false],
+  ["leave_server", "control", false, false],
+  ["send_message", "control", false, false],
   ["sleep", "task", false, null],
   ["smelt_item", "task", false, true],
   ["use_bucket", "task", false, true],
@@ -54,9 +57,18 @@ const PUBLISHED: ReadonlyArray<
 const DEBUG_ONLY = [
   ["debug_set_pathfinder_telemetry", "control", false, false],
   ["debug_execute_javascript", "task", false, true],
+  ["daemon_start", "control", false, true],
+  ["daemon_stop", "control", false, true],
+  ["daemon_list", "information", true, false],
 ] as const;
 
-function published(t: { after(fn: () => void): void }, options: ActionCatalogOptions = {}) {
+const SCREENSHOTS_ONLY = [["view_screenshot", "information", true, false]] as const;
+
+function published(
+  t: { after(fn: () => void): void },
+  options: ActionCatalogOptions = {},
+  screenshotDir?: string,
+) {
   // Every factory only stores what it is given; nothing here is exercised.
   return createActions(
     {
@@ -68,6 +80,7 @@ function published(t: { after(fn: () => void): void }, options: ActionCatalogOpt
       strongholdEyeFlights: {} as never,
       combat: { policy: { declareQuarry() {}, reserveArrows() {} } } as never,
       observeStatusActivity: () => ({}) as never,
+      ...(screenshotDir !== undefined && { screenshotDir }),
     },
     options,
   ).map((action) => {
@@ -86,11 +99,15 @@ function published(t: { after(fn: () => void): void }, options: ActionCatalogOpt
 test("every action publishes its name, execution, and read-only and destructive hints", (t) => {
   assert.deepEqual(published(t), PUBLISHED);
   assert.deepEqual(published(t, { debugExecuteJavaScript: true }), [...PUBLISHED, ...DEBUG_ONLY]);
+  assert.deepEqual(
+    published(t, {}, "/tmp/screenshots"),
+    PUBLISHED.flatMap((row) => (row[0] === "view_blocks" ? [row, ...SCREENSHOTS_ONLY] : [row])),
+  );
 });
 
 test("discovery agrees with execution ownership and publishes the async inputs", () => {
   const descriptions = describeActionTools();
-  const expected = [...PUBLISHED, ...DEBUG_ONLY];
+  const expected = [...PUBLISHED, ...DEBUG_ONLY, ...SCREENSHOTS_ONLY];
   assert.deepEqual(descriptions.map((tool) => tool.name).sort(), [...expected.map(([name]) => name), "wait_for_action", "cancel_foreground_action"].sort());
   for (const [name, execution] of expected) {
     const tool = descriptions.find((item) => item.name === name)!;

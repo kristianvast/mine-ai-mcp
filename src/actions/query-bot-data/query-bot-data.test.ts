@@ -102,6 +102,22 @@ test("enforces statement, result, read-only, and pre-execution cancellation boun
   await assert.rejects(queryBotData(data, { sql: "SELECT 1" }, controller.signal), /operator cancelled query/);
 });
 
+test("unknown columns and tables point the next query at the real data dictionary", async (t) => {
+  const data = temporaryBotData({ closeAfter: t });
+  await assert.rejects(
+    queryBotData(data, { sql: "SELECT f.x FROM main.frontier_chunks AS f" }),
+    /no such column: f\.x.*main\.data_dictionary.*WHERE table_name/s,
+  );
+  await assert.rejects(
+    queryBotData(data, { sql: "SELECT * FROM main.chunks" }),
+    /no such table: main\.chunks.*main\.data_dictionary.*WHERE column_name IS NULL/s,
+  );
+  const schema = await queryBotData(data, {
+    sql: "SELECT column_name FROM main.data_dictionary WHERE table_name = 'frontier_chunks'",
+  });
+  assert.ok(schema.rows.some(([name]) => name === "chunk_x"));
+});
+
 function recordChunk(data: SqlBotData, material: string): void {
   const key = "minecraft:overworld|1|2";
   data.transaction((database) => {

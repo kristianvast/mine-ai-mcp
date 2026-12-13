@@ -170,6 +170,11 @@ params:
         blocks:
           - { x: 14, y: -59, z: 2, block_name: cobblestone }
           - { x: 15, y: -59, z: 2, block_name: cobblestone }
+    - action: list_schematics
+      arguments: { name: starter-hut }
+    - action: build_schematic
+      # Only the hut's bottom ring of cobblestone, in open ground east of the fixtures.
+      arguments: { name: starter-hut, origin: { x: 20, y: -59, z: -2 }, to_y: 0, skip: [oak_door, torch] }
     - action: drop_item
       arguments: { items: [{ item_name: gravel, count: 1 }] }
     - action: barter
@@ -193,6 +198,8 @@ params:
     - action: send_message
       arguments:
         message: Hello from EvidenceBot.
+    - action: leave_server
+      arguments: {}
     - action: navigate
       arguments:
         x: 32

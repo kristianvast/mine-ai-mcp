@@ -100,6 +100,7 @@ test(`the complete production catalogue defaults to equivalent reference schemas
     budgets: {} as never, frontier: {} as never, navigation: {} as never, strongholdEyeFlights: {} as never,
     combat: { policy: { declareQuarry() {}, reserveArrows() {} } } as never,
     observeStatusActivity: () => { throw new Error("Catalogue test cannot execute actions"); },
+    screenshotDir: "/tmp/catalogue-test-screenshots",
   }, { debugExecuteJavaScript });
   const runner = new ActionRunner();
   const runtime = { actions, run: runner.run, asyncActions: new AsyncActions(runner, runner.run),
@@ -109,7 +110,7 @@ test(`the complete production catalogue defaults to equivalent reference schemas
   const references = await discover(await connect(t, createMinecraftMcpServer(runtime, "TestBot")));
   const explicitReferences = await discover(await connect(t, createMinecraftMcpServer(runtime, "TestBot", { outputSchemaReferences: true })));
   assert.deepEqual(explicitReferences, references);
-  assert.equal(baseline.tools.length, debugExecuteJavaScript ? 39 : 37);
+  assert.equal(baseline.tools.length, debugExecuteJavaScript ? 46 : 41);
   for (let i = 0; i < baseline.tools.length; i++) {
     const { outputSchema: inline, ...before } = baseline.tools[i]!;
     const { outputSchema: refs, ...after } = references.tools[i]!;
