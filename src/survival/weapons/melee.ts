@@ -8,7 +8,7 @@ import { STANDING_EYE_HEIGHT, observedEyeHeight } from "../../world/block-visibi
 import { entityDimensions } from "../../world/entity-dimensions.js";
 import { exposedBodyFrom } from "../../world/entity-geometry.js";
 import { hasExposedBody } from "../../world/entity-visibility.js";
-import { canBeBystander, isHostile } from "../perception/combat/threats.js";
+import { canBeBystander, isCombatant } from "../perception/combat/threats.js";
 import { readCombatItems } from "./equipment.js";
 import { MELEE_RANGE, airborneCube, distanceToBody, meleeDistance } from "../perception/combat/reach.js";
 
@@ -54,7 +54,7 @@ export function meleeApproachGoal(bot: Bot, targetId: number, world: WorldView):
           );
           return (
             exposedBodyFrom(rays, eye, body) &&
-            (!isHostile(entity) || hasMeleeKnockbackRoom(world, position, body.position))
+            (!isCombatant(entity) || hasMeleeKnockbackRoom(world, position, body.position))
           );
         },
         heuristic: (node) => Math.max(0, distanceAt(node.feet) - MELEE_RANGE) * HORIZONTAL_TICKS_PER_BLOCK,

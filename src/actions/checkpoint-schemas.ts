@@ -22,6 +22,9 @@ export const huntCheckpointSchema = z.strictObject({
   camp: z.strictObject({ position: position.nullable(), dimension: z.string(), phase,
     returnAfter: count.nullable(), observationUntil: count.nullable() }).nullable(),
 });
+export const playerFightCheckpointSchema = z.strictObject({
+  phase, targetId: count.nullable(), targetDistance: count.nullable(), health: count, targetDied: z.boolean(),
+});
 export const buildCheckpointSchema = z.strictObject({ phase, correct: count, requested: count, remaining: count, placed: count });
 export const craftCheckpointSchema = z.strictObject({ phase, items: z.array(z.strictObject({
   item: z.string(), initial: count, current: count, gained: count, requested: count,

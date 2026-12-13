@@ -2,7 +2,7 @@ export const HOLD_GROUND_RANGE = 16;
 import { waitForPhysicsTicks } from "../../../utils/physics-ticks.js";
 import { observedEyeHeight } from "../../../world/block-visibility.js";
 import type { CombatOutcome } from "../contract.js";
-import { isHostile } from "../../perception/combat/threats.js";
+import { isCombatant } from "../../perception/combat/threats.js";
 import { isCreeper } from "../../perception/combat/creepers.js";
 import { facing } from "../../weapons/aim.js";
 import {
@@ -125,7 +125,7 @@ export async function runMeleeTurn(
       isRangedAttacker(scene.target) ||
       (scene.heightLimitedTarget && (scene.defendingAtStart || scene.roofTargetHostile())));
   const defendCurrentStance =
-    !isHostile(scene.target) || scene.movement === "hold" || immediateGuard || roof.state.kind === "committed";
+    !isCombatant(scene.target) || scene.movement === "hold" || immediateGuard || roof.state.kind === "committed";
   if (
     !defendCurrentStance &&
     scene.bot.entity.onGround &&

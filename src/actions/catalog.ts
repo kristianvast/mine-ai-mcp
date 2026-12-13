@@ -24,6 +24,8 @@ import { ACTIVATE_PORTAL, ACTIVATE_PORTAL_DESCRIPTION, activatePortalInputSchema
 import { createActivatePortalAction } from "./activate-portal/index.js";
 import { ATTACK_DRAGON_PERCH, ATTACK_DRAGON_PERCH_DESCRIPTION, attackDragonPerchInputSchema } from "./attack-dragon-perch/contract.js";
 import { createAttackDragonPerchAction } from "./attack-dragon-perch/index.js";
+import { ATTACK_PLAYER, ATTACK_PLAYER_DESCRIPTION, attackPlayerInputSchema } from "./attack-player/contract.js";
+import { createAttackPlayerAction } from "./attack-player/index.js";
 import { BARTER, BARTER_DESCRIPTION, barterInputSchema } from "./barter/contract.js";
 import { createBarterAction } from "./barter/index.js";
 import { BUILD_STRUCTURE, BUILD_STRUCTURE_DESCRIPTION, buildStructureInputSchema } from "./build-structure/contract.js";
@@ -144,7 +146,7 @@ export interface ActionDependencies {
   readonly frontier: SessionFrontier;
   readonly navigation: NavigationRuntime;
   readonly strongholdEyeFlights: StrongholdEyeFlights;
-  /** The one combat controller; the hunt fights through it and the hostile reflex reads its state. */
+  /** The one combat controller; the hunt and player fights go through it and the hostile reflex reads its state. */
   readonly combat: CombatController;
   readonly observeStatusActivity: ObserveStatusActivity;
   /** Present only under a supervising host that can rejoin after the bot leaves. */
@@ -219,6 +221,7 @@ export const ACTION_CATALOG: readonly CatalogEntry[] = Object.freeze([
     (d) => createExploreFrontierAction(d.bot, d.navigation, d.frontier, d.botData)),
   entry(COLLECT_MOB_DROP, COLLECT_MOB_DROP_DESCRIPTION, huntMobInputSchema,
     (d) => createCollectMobDropAction(d.bot, d.navigation, d.combat, d.discarded, undefined, d.budgets)),
+  entry(ATTACK_PLAYER, ATTACK_PLAYER_DESCRIPTION, attackPlayerInputSchema, (d) => createAttackPlayerAction(d.bot, d.combat)),
   entry(ACTIVATE_PORTAL, ACTIVATE_PORTAL_DESCRIPTION, activatePortalInputSchema,
     (d) => createActivatePortalAction(d.bot, d.navigation)),
   entry(LOCATE_STRONGHOLD, LOCATE_STRONGHOLD_DESCRIPTION, locateStrongholdInputSchema,

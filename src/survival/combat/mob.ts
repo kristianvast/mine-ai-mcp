@@ -1,5 +1,5 @@
 import { ExecutionScope } from "../../execution/execution-scope.js";
-import { isHostile } from "../perception/combat/threats.js";
+import { isCombatant } from "../perception/combat/threats.js";
 import { combatDecisionEvidence } from "../policy/combat/decision.js";
 import type { CombatPosition } from "../positioning/combat/position.js";
 import { runMobFight } from "./fight/run.js";
@@ -43,7 +43,7 @@ export async function runMobEngagement(
 ): Promise<CombatOutcome> {
   const { bot, navigation, policy, perception, survival, reportDecision } = environment;
   const minimumHealth =
-    movement === "pursue" && isHostile(bot.entities[targetId]) ? policy.combat.engage_min_health : 0;
+    movement === "pursue" && isCombatant(bot.entities[targetId]) ? policy.combat.engage_min_health : 0;
   const purpose =
     movement === "pursue"
       ? ({ kind: "pursuit", targetId, minimumHealth } as const)

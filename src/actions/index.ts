@@ -32,6 +32,7 @@ export function createActions(dependencies: ActionDependencies, options: ActionC
 export * from "./action.js";
 export * from "./activate-portal/index.js";
 export * from "./attack-dragon-perch/index.js";
+export * from "./attack-player/index.js";
 export * from "./shoot-dragon/index.js";
 export * from "./barter/index.js";
 export * from "./build-structure/index.js";

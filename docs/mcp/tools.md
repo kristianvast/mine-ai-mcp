@@ -531,6 +531,29 @@ collected, and every loaded mob the pursuit saw with its position and distance,
 so a mob the routes could not reach can be walked to and hunted again. Defined
 in [src/actions/hunt-mob/contract.ts](../../src/actions/hunt-mob/contract.ts).
 
+### `attack_player`
+
+Use `attack_player` to fight one loaded player, named by exact `username`
+(case-insensitive). It hands the player to the same combat controller the
+hostile reflex and `collect_mob_drop` use, in pursuit mode, so the current
+combat policy decides weapons, shield use, the engagement health floor and
+withdrawal. After the fight the bot secures a safe stance before returning.
+
+Players are never attacked on sight. The hostile reflex records a player who
+damages this bot as an attacker and then answers it like any hostile that hit
+the bot: fought once in melee reach, evaded or hidden from by the usual health
+rules. A player standing nearby who has not hit the bot is never swept into
+another fight. `attack_player` is the deliberate choice to start or continue a
+fight.
+
+Success means the target's death was observed. `ATTACK_PLAYER_NOT_LOADED`
+means no loaded player has that name; `ATTACK_PLAYER_SELF` refuses the bot's
+own name. Any other stop is reported as `ATTACK_PLAYER_<OUTCOME>` with the
+controller's observation, such as `unreachable`, `target_lost` or
+`capability_blocked`. A kill followed by an unsafe handoff is `partial` with
+`ATTACK_PLAYER_UNSAFE_HANDOFF`. Defined in
+[src/actions/attack-player/contract.ts](../../src/actions/attack-player/contract.ts).
+
 ### `destroy_end_crystal`
 
 Incoming dragon body contact may use the shared automatic enclosure and recovery

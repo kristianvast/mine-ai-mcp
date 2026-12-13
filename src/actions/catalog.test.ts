@@ -29,6 +29,7 @@ const PUBLISHED: ReadonlyArray<
   ["equip", "task", false, false],
   ["explore_frontier", "resumable_task", false, false],
   ["collect_mob_drop", "resumable_task", false, true],
+  ["attack_player", "task", false, true],
   ["activate_portal", "resumable_task", false, true],
   ["locate_stronghold", "resumable_task", false, true],
   ["enter_nether_portal", "resumable_task", false, true],

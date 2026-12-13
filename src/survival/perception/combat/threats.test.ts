@@ -376,6 +376,20 @@ test("leaves passive mobs and players alone", () => {
   assert.deepEqual(directive, { kind: "none" });
 });
 
+test("fights back a player that hit the bot, and only that player", () => {
+  const players = botWith({
+    mobs: [
+      { id: 7, name: "player", kind: undefined, type: "player", x: 2 },
+      { id: 8, name: "player", kind: undefined, type: "player", x: 2.5 },
+    ],
+  });
+  const directive = observeHostileResponse(players, context({ attackers: [8] }));
+  const killed = observeHostileResponse(players, context({ attackers: [8], resolved: [8] }));
+
+  assert.equal(directive.kind === "fight" ? directive.targetId : directive.kind, 8);
+  assert.deepEqual(killed, { kind: "none" });
+});
+
 test("targets the nearest hostile in contact, not merely the nearest hostile", () => {
   const directive = observeHostileResponse(
     botWith({

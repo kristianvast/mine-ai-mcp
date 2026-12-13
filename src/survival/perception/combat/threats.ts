@@ -56,7 +56,7 @@ export interface HostileKnowledge {
   readonly perception?: Pick<CombatPerception, "read">;
   /** Targets already killed whose dying entities are still loaded. */
   readonly resolvedIds: ReadonlySet<number>;
-  /** Hostiles observed attacking this bot, through damage or an incoming owned projectile. */
+  /** Hostiles and players observed attacking this bot, through damage or an incoming owned projectile. */
   readonly attackerIds: ReadonlySet<number>;
 }
 
@@ -67,6 +67,17 @@ const NO_CONTEXT: HostileKnowledge = {
 
 export function isHostile(entity: Entity | undefined): entity is Entity {
   return entity?.kind === HOSTILE_KIND && entity.isValid;
+}
+
+/**
+ * Something that fights back once engaged: a hostile mob or a player.
+ *
+ * Only questions about the engaged target ask this - the engagement health
+ * floor, knockback room, holding a defensive stance. Crowd checks keep
+ * `isHostile`, so a player standing nearby is never treated as an enemy.
+ */
+export function isCombatant(entity: Entity | undefined): entity is Entity {
+  return (entity?.type === "player" && entity.isValid) || isHostile(entity);
 }
 
 /** The mob aggressive bit observes aggression, not the identity of its target. */
@@ -147,8 +158,14 @@ export function hostileRelationship(
   entity: Entity | undefined,
   context: Pick<HostileKnowledge, "resolvedIds" | "attackerIds">,
 ): CombatContact["relationship"] {
-  if (!isHostile(entity) || context.resolvedIds.has(entity.id))
+  if (!entity?.isValid || context.resolvedIds.has(entity.id))
     return { avoid: false, defend: false, attention: "unknown" };
+  // A player is never a threat on sight; one who has hit this bot is answered like any attacker.
+  if (entity.type === "player")
+    return context.attackerIds.has(entity.id)
+      ? { avoid: true, defend: true, attention: "observed_attack" }
+      : { avoid: false, defend: false, attention: "unknown" };
+  if (!isHostile(entity)) return { avoid: false, defend: false, attention: "unknown" };
   if (context.attackerIds.has(entity.id)) return { avoid: true, defend: true, attention: "observed_attack" };
   if (angryEndermanLookingAtBot(bot, entity)) return { avoid: true, defend: true, attention: "inferred_head_gaze" };
   if (!canBeBystander(bot, entity)) return { avoid: true, defend: true, attention: "on_sight" };

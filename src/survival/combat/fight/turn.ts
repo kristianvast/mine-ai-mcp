@@ -1,5 +1,5 @@
 import type { CombatOutcome } from "../contract.js";
-import { isHostile } from "../../perception/combat/threats.js";
+import { isCombatant } from "../../perception/combat/threats.js";
 import { permittedCombatItems } from "../../policy/combat/permissions.js";
 import { combatItemsForTarget, hasMeleeKnockbackRoom } from "../../weapons/melee.js";
 import type { CoverFight } from "./cover.js";
@@ -92,7 +92,7 @@ export async function runFightTurn(
   // never made to wait for construction.
   if (
     !scene.heightLimitedTarget &&
-    isHostile(scene.target) &&
+    isCombatant(scene.target) &&
     scene.movement === "pursue" &&
     !scene.position.plan &&
     meleeDistance(scene.bot, scene.target) > MELEE_RANGE &&

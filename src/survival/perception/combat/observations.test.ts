@@ -112,3 +112,19 @@ test("Enderman attack attribution follows the observed victim, not its anger fla
     "an observed attack on someone else retires its bot-target attribution",
   );
 });
+
+test("a player is recorded as an attacker only when it hits this bot", () => {
+  const player = { id: 2, name: "player", type: "player", isValid: true };
+  const teammate = { id: 3, name: "player", type: "player", isValid: true };
+  const bot = Object.assign(new EventEmitter(), {
+    game: { dimension: "overworld" },
+    entity: { id: 1 },
+    entities: { 2: player, 3: teammate },
+    _client: new EventEmitter(),
+  }) as unknown as Bot;
+  using perception = new CombatPerception(bot);
+  bot.emit("entityHurt", bot.entities[3]!, bot.entities[2]!);
+  assert.equal(perception.attackerIds.has(2), false);
+  bot.emit("entityHurt", bot.entity, bot.entities[2]!);
+  assert.equal(perception.attackerIds.has(2), true);
+});

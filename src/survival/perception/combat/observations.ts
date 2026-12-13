@@ -185,7 +185,9 @@ export class CombatPerception implements Disposable {
       }
     };
     const hurt: BotEvents["entityHurt"] = (entity, source) => {
-      if (isHostile(source)) {
+      if (source?.type === "player") {
+        if (entity.id === bot.entity.id) this.attackerIds.add(source.id);
+      } else if (isHostile(source)) {
         if (entity.id === bot.entity.id) this.attackerIds.add(source.id);
         // Neutral Endermen can switch to the dragon or another victim. Their
         // anger flag cannot keep an old bot-target attribution alive.

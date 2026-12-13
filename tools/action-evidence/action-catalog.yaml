@@ -147,6 +147,9 @@ params:
         mob_name: sheep
         drop_name: white_wool
         count: 1
+    - action: attack_player
+      arguments: { username: NoSuchPlayer }
+      expected_error: "ATTACK_PLAYER_NOT_LOADED"
     - action: use_container
       arguments:
         operation: inspect
