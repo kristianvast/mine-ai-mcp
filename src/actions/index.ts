@@ -68,5 +68,6 @@ export * from "./use-bucket/index.js";
 export * from "./use-container/index.js";
 export * from "./view-blocks/index.js";
 export * from "./view-crafting-requirements/index.js";
+export * from "./view-first-person/index.js";
 export * from "./view-frontier/index.js";
 export * from "./view-status/index.js";

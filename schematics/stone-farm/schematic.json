@@ -1,0 +1,14 @@
+{
+  "title": "Unload-proof stone farm",
+  "description": "A 5x8x5 cobblestone generator that keeps working when the chunk unloads, collecting stone into hoppers and chests: endless building stone near the base.",
+  "tags": [
+    "farm",
+    "stone",
+    "cobblestone",
+    "redstone"
+  ],
+  "author": "香香软软的小白狼",
+  "source": "https://redenmc.com/litematica/chaibao",
+  "minecraft_version": "26.x",
+  "notes": "Place the lava and water with buckets; redstone dust and wall torch by hand."
+}

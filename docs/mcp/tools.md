@@ -156,6 +156,23 @@ glowstone blocks while Mineflayer's cached block-light readings stayed zero,
 even though the server's saved chunk contained nonzero light data. Exposing
 those cached values as current light would misrepresent spawn conditions.
 
+### `view_first_person`
+
+See a first-person PNG from the bot's eye position and current heading. This
+read-only tool works during a foreground action and does not move or turn the
+bot. Omit all tool-specific arguments for a 640×360 view, or set `max_size`
+(256–1024 pixels wide, 16:9). Set `look_at: {x, y, z}` to aim at a world point,
+or override `yaw` and/or `pitch` in degrees (yaw: 0 south, 90 west, 180 north,
+−90 east; positive pitch looks down).
+
+The renderer shows loaded blocks within 64 blocks and draws nearby entities as
+boxes: cyan for players, gold for dropped items, and rose for mobs and other
+entities. Blocks use average colours and cube geometry, not client textures
+or models. Water and glass tint what is behind them; unloaded terrain is sky.
+The PNG is attached as MCP image content, including in JSON response mode. The
+tool works without a screenshot directory; when one is configured, it also
+replaces `first-person.png` with the latest view.
+
 ### `view_frontier`
 
 Use `view_frontier` to render a spatial ASCII map of explored chunks and
@@ -885,10 +902,15 @@ defined in [src/server/async-tools.ts](../../src/server/async-tools.ts).
 
 ### `send_message`
 
-Use `send_message` to communicate with other players via in-game public
-chat. The argument is `message`, containing the text string to broadcast.
-Success proves the message was sent and the bot observed its own chat echo
-returned by the server. Defined in
+Use `send_message` to say one line to other players. `message` is the text;
+`via` is `chat` (default, public chat), `voice` (spoken aloud) or `both`; and
+the optional `voice` names the ElevenLabs voice, remembered for later lines.
+For chat, success proves the bot observed its own chat echo returned by the
+server. For voice, success means the line was queued: the host serves it at
+`GET /voice/outgoing` for the local voice daemon, which also posts what it
+hears to `POST /voice/incoming` as `voice` chat (see `voice/PROTOCOL.md` in
+the friday-mineai repo). A host without a voice outbox fails with
+`VOICE_UNAVAILABLE`. Defined in
 [src/actions/send-message/contract.ts](../../src/actions/send-message/contract.ts).
 
 ## Diagnostic tools available only in debug mode

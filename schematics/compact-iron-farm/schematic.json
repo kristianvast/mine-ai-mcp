@@ -1,0 +1,14 @@
+{
+  "title": "Compact starter iron farm (320/h)",
+  "description": "A cheap 11x12 iron farm from a starter pack: three villagers with beds and a zombie scare iron golems into spawning, lava kills them and hoppers collect the iron, about 320 ingots an hour.",
+  "tags": [
+    "farm",
+    "iron",
+    "villagers",
+    "golems"
+  ],
+  "author": "香香软软的小白狼",
+  "source": "https://redenmc.com/litematica/chaibao",
+  "minecraft_version": "26.x",
+  "notes": "Bring three villagers and a zombie after building. Place the water and lava with buckets."
+}

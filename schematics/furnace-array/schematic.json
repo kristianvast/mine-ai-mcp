@@ -1,0 +1,14 @@
+{
+  "title": "Single-chunk furnace array (34 furnaces)",
+  "description": "A 16x16 super smelter fitting in one chunk: hopper minecarts spread items and fuel across 34 furnaces and collect the output, smelting a stack of ore in seconds.",
+  "tags": [
+    "redstone",
+    "furnace",
+    "smelter",
+    "storage"
+  ],
+  "author": "white_elephant (黑山大叔)",
+  "source": "https://redenmc.com/litematica/072d5129-db85-4575-b4f2-e72be064dacf",
+  "minecraft_version": "26.x",
+  "notes": "Lay the rails and minecarts and place water, redstone dust and signs by hand."
+}

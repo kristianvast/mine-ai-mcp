@@ -6,7 +6,8 @@ export interface IncomingChatMessage {
   readonly id: number;
   readonly observedAt: string;
   readonly username: string;
-  readonly channel: "chat" | "whisper";
+  /** `voice` is speech heard through the local voice daemon, already transcribed. */
+  readonly channel: "chat" | "whisper" | "voice";
   readonly message: string;
   readonly addressed: boolean;
   /** Sent by another bot of the team rather than a human, so a supervisor can deliver it less urgently. */

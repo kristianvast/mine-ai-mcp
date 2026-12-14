@@ -1,0 +1,15 @@
+{
+  "title": "Cactus farm without redstone",
+  "description": "A 13x12 cactus farm with no redstone at all: cactus grows into fences and breaks itself, and water carries it into hoppers and a chest. Smelt the cactus for green dye and experience.",
+  "tags": [
+    "farm",
+    "cactus",
+    "green_dye",
+    "xp",
+    "no_redstone"
+  ],
+  "author": "ms_h1675823",
+  "source": "https://redenmc.com/litematica/xianrenzhang",
+  "minecraft_version": "26.x",
+  "notes": "Plant cactus on the sand yourself and place the water with buckets; wall torches by hand."
+}

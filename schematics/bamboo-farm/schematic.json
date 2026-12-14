@@ -1,0 +1,15 @@
+{
+  "title": "Flying machine bamboo farm (10k/h)",
+  "description": "A 435-block bamboo field harvested by a flying machine with instant minecart unloading, about 10,000 bamboo an hour. Bamboo is endless fuel and renewable wood; the author also publishes a separate compactor that crafts it into bamboo blocks.",
+  "tags": [
+    "farm",
+    "bamboo",
+    "fuel",
+    "wood",
+    "redstone"
+  ],
+  "author": "iDontrixss",
+  "source": "https://www.minemev.com/p/minemev/a6fdadf9-dc14-4897-bfe8-74c11588f92d/",
+  "minecraft_version": "26.1.2",
+  "notes": "Plant bamboo by hand; place water and lava cauldrons, redstone dust, wall torches and signs by hand."
+}

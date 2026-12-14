@@ -1,0 +1,15 @@
+{
+  "title": "Semi-automatic wheat farm (2,156 crops)",
+  "description": "A large 63x57 wheat field that a long timer floods with water every so often to wash the ripe wheat into hoppers, with an optional packing line. Enough wheat for bread, hay bales and breeding animals.",
+  "tags": [
+    "farm",
+    "food",
+    "wheat",
+    "bread",
+    "redstone"
+  ],
+  "author": "LFTAniyra",
+  "source": "https://redenmc.com/litematica/2156",
+  "minecraft_version": "26.x",
+  "notes": "Big build: build it in layer ranges. Plant wheat by hand, place water with buckets and redstone dust, wall torches and signs by hand."
+}

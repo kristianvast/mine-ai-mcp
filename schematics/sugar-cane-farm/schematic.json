@@ -1,0 +1,15 @@
+{
+  "title": "Observer sugar cane farm",
+  "description": "A simple automatic sugar cane farm: observers watch the cane grow and pistons break it, and the drops are collected into chests. Sugar cane makes paper for books and trading, and sugar for food. Build several side by side for more output.",
+  "tags": [
+    "farm",
+    "food",
+    "sugar_cane",
+    "paper",
+    "redstone"
+  ],
+  "author": "Fcaw",
+  "source": "https://redenmc.com/litematica/fcaw",
+  "minecraft_version": "26.x",
+  "notes": "Bring sugar cane to plant and water buckets for the water lines; redstone dust and wall signs are placed by hand."
+}

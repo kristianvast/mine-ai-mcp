@@ -1,0 +1,15 @@
+{
+  "title": "Villager carrot and potato farm",
+  "description": "A fully automatic carrot and potato farm on a 27x27 footprint: farmer villagers harvest and replant the field and throw their surplus into hoppers under a composter. Layers can be stacked for more output.",
+  "tags": [
+    "farm",
+    "food",
+    "carrot",
+    "potato",
+    "villagers"
+  ],
+  "author": "white_elephant (黑山大叔)",
+  "source": "https://redenmc.com/litematica/ea5db407-cdbb-4e85-8918-fbd403169f2c",
+  "minecraft_version": "26.x",
+  "notes": "Plant the carrots or potatoes yourself and bring in farmer villagers (with a composter as their workstation) after building. Water is placed with buckets."
+}

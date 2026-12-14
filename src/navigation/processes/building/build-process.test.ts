@@ -476,6 +476,25 @@ test("a cell asked to be air is dug clear without being asked to remove wrong bl
   assert.equal(bot.blockAt(new Vec3(2, 64, 0))!.name, "air");
 });
 
+test("a cell asked to be air that holds water is left as blocked, never re-dug in a loop", async () => {
+  const { bot, put, physics } = structureWorld();
+  put(new Vec3(2, 64, 0), "water");
+  let breaks = 0;
+  const result = await build(bot, {
+    ...physics,
+    cells: cells([[2, 64, 0]], "air"),
+    removeWrongBlocks: true,
+    // As the real in-place break answers a fluid: nothing to dig, reported broken.
+    breakInPlace: async () => {
+      if (++breaks > 3) throw new Error("re-dug a water cell that never changed");
+      return { status: "broken" };
+    },
+  });
+  assert.equal(result.status, "stopped");
+  assert.equal(breaks, 0);
+  assert.deepEqual(result.cells[0]!.state, { kind: "blocked", holds: "water" });
+});
+
 test("a route that cannot reach a cell refuses that cell and carries on with the rest", async () => {
   const { bot, physics, placements } = structureWorld();
   let stopped = false;

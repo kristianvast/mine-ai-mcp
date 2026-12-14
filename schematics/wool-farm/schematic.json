@@ -1,0 +1,15 @@
+{
+  "title": "Automatic wool farm",
+  "description": "Sheep stand on grass behind glass while observers notice them regrow wool and dispensers with shears clip it into hopper lines. Wool is for beds, carpets and banners.",
+  "tags": [
+    "farm",
+    "wool",
+    "sheep",
+    "beds",
+    "redstone"
+  ],
+  "author": "zAlexiis",
+  "source": "https://www.minemev.com/p/minemev/edb54248-9fff-4a5c-9ec7-acf7327a71e3/",
+  "minecraft_version": "26.2",
+  "notes": "Bring one sheep (dyed as you like) per cell and fill the dispensers with shears. Water with buckets, redstone dust and signs by hand."
+}

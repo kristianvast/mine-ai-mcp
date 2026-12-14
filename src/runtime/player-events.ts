@@ -112,7 +112,7 @@ export function observePlayerEvents(
   };
 }
 
-function addressesUsername(message: string, username: string): boolean {
+export function addressesUsername(message: string, username: string): boolean {
   const words = message.toLowerCase().split(/[^a-z0-9_]+/u);
   return words.includes(username.toLowerCase());
 }

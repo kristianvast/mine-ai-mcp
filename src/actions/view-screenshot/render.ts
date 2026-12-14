@@ -1,5 +1,5 @@
 // Project a local block volume into flat-colour inspection views without a game client.
-import { readFileSync } from "node:fs";
+import { colorFor, type Color, type Colors } from "./block-colors.js";
 import { encodePng } from "./png.js";
 
 export type ScreenshotView = "iso_ne" | "iso_nw" | "iso_se" | "iso_sw" | "top" | "north" | "south" | "east" | "west";
@@ -34,23 +34,8 @@ export interface RenderedImage {
   readonly png: Uint8Array;
 }
 
-type Color = readonly [number, number, number, number];
-type Colors = readonly [...Color, ...Color];
-const colors: Readonly<Record<string, Colors>> = JSON.parse(readFileSync(new URL("./block-colors.json", import.meta.url), "utf8"));
 const empty = new Set(["air", "cave_air", "void_air", "unloaded"]);
 const post = [0.35, 0, 0.35, 0.65, 0.6, 0.65] as const;
-
-function colorFor(name: string, fallbacks: Map<string, Colors>): Colors {
-  if (Object.hasOwn(colors, name)) return colors[name];
-  const cached = fallbacks.get(name);
-  if (cached) return cached;
-  let hash = 2166136261;
-  for (let i = 0; i < name.length; i++) hash = Math.imul(hash ^ name.charCodeAt(i), 16777619);
-  const r = 76 + (hash & 127), g = 76 + (hash >>> 8 & 127), b = 76 + (hash >>> 16 & 127);
-  const color: Colors = [r, g, b, 255, r, g, b, 255];
-  fallbacks.set(name, color);
-  return color;
-}
 
 function canvas(spanX: number, spanY: number, limit: number) {
   const scale = Math.min(48, limit / (Math.max(spanX, spanY, 1) + 0.72));

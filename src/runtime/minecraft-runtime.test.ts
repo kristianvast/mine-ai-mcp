@@ -323,7 +323,7 @@ test("the Minecraft runtime owns frontier attachment and its action catalog", as
   const sendMessageAction = runtime.actions.find((action) => action.name === "send_message");
   assert.ok(sendMessageAction);
   const sent = await runtime.run(sendMessageAction, { message: "Hello Alex" });
-  assert.deepEqual(sent.result, { status: "succeeded", message: "Hello Alex" });
+  assert.deepEqual(sent.result, { status: "succeeded", message: "Hello Alex", via: "chat", voice: null });
   assert.deepEqual(runtime.notificationSummary(), {
     unreadCount: 1,
     recentPreview: ["Alex: Hello RuntimeBot"],
@@ -416,6 +416,8 @@ test("death cancels the foreground action, records one event, and permits work a
   assert.deepEqual((await runtime.run(sendMessageAction, { message: "Work resumed" })).result, {
     status: "succeeded",
     message: "Work resumed",
+    via: "chat",
+    voice: null,
   });
 });
 

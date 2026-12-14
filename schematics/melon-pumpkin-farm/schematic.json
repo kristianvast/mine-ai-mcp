@@ -1,0 +1,15 @@
+{
+  "title": "Stacked melon and pumpkin farm",
+  "description": "A compact 14x11 tower of ten farm layers where observers spot each new melon or pumpkin and pistons break it into a hopper line.",
+  "tags": [
+    "farm",
+    "food",
+    "melon",
+    "pumpkin",
+    "redstone"
+  ],
+  "author": "albertchen857",
+  "source": "https://redenmc.com/litematica/melonfarm_01",
+  "minecraft_version": "26.x",
+  "notes": "Plant melon and pumpkin seeds by hand; water with buckets; redstone dust and wall torches by hand."
+}

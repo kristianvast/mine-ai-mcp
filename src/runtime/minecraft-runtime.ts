@@ -53,6 +53,7 @@ import { observeReflexActivity } from "./reflex-activity.js";
 import { observeBotStatus } from "./bot-status.js";
 import { observePlayerEvents } from "./player-events.js";
 import type { IncomingChatMessage } from "./chat-feed.js";
+import type { VoiceOutbox } from "../actions/send-message/index.js";
 import { snapshotTools } from "../world/tool-tiers.js";
 import type { ActionRunnerStatus } from "../session/body-owner.js";
 import { CombatPerception } from "../survival/perception/combat/observations.js";
@@ -71,6 +72,7 @@ export interface MinecraftRuntimeOptions {
    */
   readonly vanillaItemUseMovement?: boolean;
   readonly onIncomingMessage?: (entry: Omit<IncomingChatMessage, "id">) => void;
+  readonly voiceOutbox?: VoiceOutbox;
   readonly onDisconnect?: (reason: string) => void;
   readonly leaveServer?: LeaveServer;
   /** A replacement receives the same perception, footing and budgets as every reflex. */
@@ -463,6 +465,7 @@ export async function createMinecraftRuntime(
       leaveServer: options.leaveServer,
       scriptDirs: options.scriptDirs,
       screenshotDir: options.screenshotDir,
+      voiceOutbox: options.voiceOutbox,
     },
     { debugExecuteJavaScript: options.debugExecuteJavaScript },
   );

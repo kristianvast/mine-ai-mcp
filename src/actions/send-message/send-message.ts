@@ -3,6 +3,7 @@ import type { Bot, BotEvents } from "mineflayer";
 import { waitForPostSpawnChatCooldown } from "../../server/paper-26-3.js";
 import { defineAction, type ActionContext } from "../action.js";
 import { markdownCodeBlock } from "../markdown.js";
+import type { VoiceOutbox } from "./voice-outbox.js";
 import {
   sendMessageOutcomes,
   SEND_MESSAGE,
@@ -22,30 +23,36 @@ type MessageDelivery =
 
 type ChatListener = BotEvents["chat"];
 
-/** Send one message after arming observation so a synchronous echo cannot be missed. */
+/** Speak and/or type one line; chat is sent after arming observation so a synchronous echo cannot be missed. */
 export async function sendMessage(
   bot: Bot,
   request: SendMessageRequest,
   context: ActionContext,
+  voiceOutbox?: VoiceOutbox,
 ): Promise<SendMessageResult> {
   context.signal?.throwIfAborted();
+  const { message, via } = request;
+  let voice: string | null = null;
+  if (via !== "chat") {
+    if (!voiceOutbox) return { status: "failed", error: sendMessageOutcomes.voiceUnavailable, message, via, voice };
+    voice = voiceOutbox.say(message, request.voice).voice;
+    if (via === "voice") return { status: "succeeded", message, via, voice };
+  }
   await waitForPostSpawnChatCooldown(bot, context.signal);
-  const delivery = await observePublicMessage(bot, request.message, context);
+  const delivery = await observePublicMessage(bot, message, context);
   switch (delivery.kind) {
     case "observed":
-      return { status: "succeeded", message: request.message };
+      return { status: "succeeded", message, via, voice };
     case "not_observed":
       return {
         status: "failed",
         error: sendMessageOutcomes.notObserved(MESSAGE_ECHO_TIMEOUT_MS / 1_000),
-        message: request.message,
+        message,
+        via,
+        voice,
       };
     case "send_failed":
-      return {
-        status: "failed",
-        error: sendMessageOutcomes.sendFailed(delivery.cause),
-        message: request.message,
-      };
+      return { status: "failed", error: sendMessageOutcomes.sendFailed(delivery.cause), message, via, voice };
   }
 }
 
@@ -96,12 +103,17 @@ function observePublicMessage(bot: Bot, message: string, context: ActionContext)
 }
 
 export function formatSendMessageResult(result: SendMessageResult): string {
+  const spoken = result.via === "chat" ? "" : `Spoken aloud${result.voice ? ` as ${result.voice}` : ""}. `;
   const observation =
-    result.status === "succeeded" ? "Public chat echo observed." : `**Observed stop:** ${result.error}`;
+    result.status === "failed"
+      ? `${spoken}**Observed stop:** ${result.error}`
+      : result.via === "voice"
+        ? spoken.trim()
+        : `${spoken}Public chat echo observed.`;
   return `${observation}\n\n${markdownCodeBlock(result.message)}`;
 }
 
-export function createSendMessageAction(bot: Bot) {
+export function createSendMessageAction(bot: Bot, voiceOutbox?: VoiceOutbox) {
   return defineAction({
     checkpointSchema: executionCheckpointSchema,
     name: SEND_MESSAGE,
@@ -116,6 +128,6 @@ export function createSendMessageAction(bot: Bot) {
       openWorldHint: true,
     },
     parse: (input: unknown) => sendMessageInputSchema.parse(input ?? {}),
-    execute: (request, context) => sendMessage(bot, request, context),
+    execute: (request, context) => sendMessage(bot, request, context, voiceOutbox),
   });
 }

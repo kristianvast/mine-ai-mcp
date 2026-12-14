@@ -33,6 +33,7 @@ import { asVec3 } from "../../../utils/index.js";
 import {
   findPlacementSupport,
   isAir,
+  isLiquid,
   isReplaceableForPlacement,
   type BlockPlacement,
   type BlockPlacementResult,
@@ -123,7 +124,7 @@ export type BuildCellState =
   | { readonly kind: "placeable"; readonly support: WorldBlock; readonly face: Vec3 }
   /** Holds another block, and the request allows digging it out; a cell asked to be air always does. */
   | { readonly kind: "diggable"; readonly holds: string }
-  /** Holds another block, and the request leaves such cells alone. */
+  /** Holds another block, and the request leaves such cells alone; or holds a fluid, which no dig clears. */
   | { readonly kind: "blocked"; readonly holds: string }
   /** Not loaded, so nothing is known until the bot is nearer. */
   | { readonly kind: "unloaded" }
@@ -336,7 +337,11 @@ class BuildTargeting {
     const refused = this.#refused.get(keyOf(cell.position));
     if (refused !== undefined) return { kind: "refused", reason: refused };
     // A cell asked to be air can only be dug clear, so asking is allowing.
-    if (cell.blockName === "air") return { kind: "diggable", holds: block.name };
+    // A fluid has nothing to break: its excavation has no digs and reports
+    // success at once, so the work loop re-dug it without ever yielding. A
+    // drain pit under a live waterfall froze the runtime's event loop this way.
+    if (cell.blockName === "air")
+      return isLiquid(block) ? { kind: "blocked", holds: block.name } : { kind: "diggable", holds: block.name };
     if (!isReplaceableForPlacement(block)) {
       return this.request.removeWrongBlocks
         ? { kind: "diggable", holds: heldBlock(block, cell) }

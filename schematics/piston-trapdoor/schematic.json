@@ -1,0 +1,14 @@
+{
+  "title": "Smallest 2x2 piston trapdoor",
+  "description": "A tiny 6x3x4 sticky piston trapdoor that opens a 2x2 hole in the floor with a lever: a secret entrance for a base or vault.",
+  "tags": [
+    "redstone",
+    "door",
+    "trapdoor",
+    "small"
+  ],
+  "author": "Choculat",
+  "source": "https://choculaterie.com/schematic/99ed2a1a-6e43-457b-bb62-ad6b49290b8c",
+  "minecraft_version": "1.21",
+  "notes": "Place the two redstone dust by hand."
+}

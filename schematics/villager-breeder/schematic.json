@@ -1,0 +1,13 @@
+{
+  "title": "Villager breeder",
+  "description": "A small 8x6x9 breeder updated for 1.20.2 and later: two villagers with beds and a farmer feed each other, and the babies drop out for a trading hall.",
+  "tags": [
+    "villagers",
+    "breeder",
+    "redstone"
+  ],
+  "author": "B站霉刺宝",
+  "source": "https://redenmc.com/litematica/1202",
+  "minecraft_version": "26.x",
+  "notes": "Needs a bamboo raft for the babies to fall through, two villagers and a farmer, and water placed with buckets."
+}

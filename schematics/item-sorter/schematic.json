@@ -1,0 +1,13 @@
+{
+  "title": "Compact Categorizer item sorter",
+  "description": "A compact multi-item sorter for a main storage room: one input chest sorts items by category into rows of chests at about 4,500 to 6,000 items an hour.",
+  "tags": [
+    "redstone",
+    "storage",
+    "sorter"
+  ],
+  "author": "Inspector Talon (Metamilo)",
+  "source": "https://redenmc.com/litematica/compactcategorizerv2",
+  "minecraft_version": "26.x",
+  "notes": "Large and redstone heavy: about 200 redstone dust and 180 wall torches are placed by hand. Build in layer ranges."
+}

@@ -111,7 +111,7 @@ import { createRawAction } from "./raw-action/index.js";
 import { READ_RECENT_EVENTS, READ_RECENT_EVENTS_DESCRIPTION, readRecentEventsInputSchema } from "./read-recent-events/contract.js";
 import { createReadRecentEventsAction } from "./read-recent-events/index.js";
 import { SEND_MESSAGE, SEND_MESSAGE_DESCRIPTION, sendMessageInputSchema } from "./send-message/contract.js";
-import { createSendMessageAction } from "./send-message/index.js";
+import { createSendMessageAction, type VoiceOutbox } from "./send-message/index.js";
 import { SET_SURVIVAL_POLICY, SET_SURVIVAL_POLICY_DESCRIPTION, setSurvivalPolicyInputSchema } from "./set-survival-policy/contract.js";
 import { createSetSurvivalPolicyAction } from "./set-survival-policy/index.js";
 import { SHOOT_DRAGON, SHOOT_DRAGON_DESCRIPTION, shootDragonInputSchema } from "./shoot-dragon/contract.js";
@@ -126,6 +126,8 @@ import { USE_CONTAINER, USE_CONTAINER_DESCRIPTION, useContainerInputSchema } fro
 import { createUseContainerAction } from "./use-container/index.js";
 import { VIEW_BLOCKS, VIEW_BLOCKS_DESCRIPTION, viewBlocksInputSchema } from "./view-blocks/contract.js";
 import { createViewBlocksAction } from "./view-blocks/index.js";
+import { VIEW_FIRST_PERSON, VIEW_FIRST_PERSON_DESCRIPTION, viewFirstPersonInputSchema } from "./view-first-person/contract.js";
+import { createViewFirstPersonAction } from "./view-first-person/index.js";
 import { VIEW_SCREENSHOT, VIEW_SCREENSHOT_DESCRIPTION, viewScreenshotInputSchema } from "./view-screenshot/contract.js";
 import { createViewScreenshotAction } from "./view-screenshot/index.js";
 import {
@@ -153,8 +155,10 @@ export interface ActionDependencies {
   readonly leaveServer?: LeaveServer;
   /** Where saved scripts are looked up by name, own scripts first. */
   readonly scriptDirs?: readonly string[];
-  /** Present only when the host renders screenshots; each one is also saved here. */
+  /** Enables build screenshots and saves the latest first-person image here. */
   readonly screenshotDir?: string;
+  /** Present only under a host that serves spoken lines to the local voice daemon. */
+  readonly voiceOutbox?: VoiceOutbox;
 }
 
 /** What one `createActions` call shares between its factories, beside the host's dependencies. */
@@ -246,7 +250,7 @@ export const ACTION_CATALOG: readonly CatalogEntry[] = Object.freeze([
     (d) => createReadRecentEventsAction(d.botData, d.bot.username), observer),
   entry(LEAVE_SERVER, LEAVE_SERVER_DESCRIPTION, leaveServerInputSchema, (d) => createLeaveServerAction(d.leaveServer),
     { foreground: false }),
-  entry(SEND_MESSAGE, SEND_MESSAGE_DESCRIPTION, sendMessageInputSchema, (d) => createSendMessageAction(d.bot), { foreground: false }),
+  entry(SEND_MESSAGE, SEND_MESSAGE_DESCRIPTION, sendMessageInputSchema, (d) => createSendMessageAction(d.bot, d.voiceOutbox), { foreground: false }),
   entry(SLEEP, SLEEP_DESCRIPTION, sleepInputSchema, (d) => createSleepAction(d.bot, d.navigation)),
   entry(SMELT_ITEM, SMELT_ITEM_DESCRIPTION, smeltItemInputSchema, (d) => createSmeltItemAction(d.bot, d.navigation)),
   entry(USE_BUCKET, USE_BUCKET_DESCRIPTION, useBucketInputSchema, (d) => createUseBucketAction(d.bot, d.navigation)),
@@ -255,6 +259,8 @@ export const ACTION_CATALOG: readonly CatalogEntry[] = Object.freeze([
   entry(VIEW_BLOCKS, VIEW_BLOCKS_DESCRIPTION, viewBlocksInputSchema, (d) => createViewBlocksAction(d.bot), observer),
   entry(VIEW_SCREENSHOT, VIEW_SCREENSHOT_DESCRIPTION, viewScreenshotInputSchema,
     (d) => createViewScreenshotAction(d.bot, d.screenshotDir), { foreground: false, screenshotsOnly: true }),
+  entry(VIEW_FIRST_PERSON, VIEW_FIRST_PERSON_DESCRIPTION, viewFirstPersonInputSchema,
+    (d) => createViewFirstPersonAction(d.bot, d.screenshotDir), observer),
   entry(VIEW_CRAFTING_REQUIREMENTS, VIEW_CRAFTING_REQUIREMENTS_DESCRIPTION, viewCraftingRequirementsInputSchema,
     (d) => createViewCraftingRequirementsAction(d.bot), observer),
   entry(VIEW_FRONTIER, VIEW_FRONTIER_DESCRIPTION, viewFrontierInputSchema,

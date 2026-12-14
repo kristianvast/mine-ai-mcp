@@ -50,6 +50,7 @@ const PUBLISHED: ReadonlyArray<
   ["use_bucket", "task", false, true],
   ["use_container", "task", false, true],
   ["view_blocks", "information", true, null],
+  ["view_first_person", "information", true, false],
   ["view_crafting_requirements", "information", true, false],
   ["view_frontier", "information", true, null],
   ["view_status", "information", true, null],

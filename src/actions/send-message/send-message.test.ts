@@ -5,6 +5,7 @@ import { ActionRunner } from "../../runner/action-runner.js";
 import { botFixture } from "../../test-support/bot.js";
 import {
   createSendMessageAction,
+  createVoiceOutbox,
   formatSendMessageResult,
   sendMessageInputSchema,
 } from "./index.js";
@@ -34,10 +35,50 @@ test("succeeds only after observing the bot's exact public chat echo", async () 
   const output = await new ActionRunner().run(action, { message: "Hello Alex" });
 
   assert.deepEqual(sent, ["Hello Alex"]);
-  assert.deepEqual(output.result, { status: "succeeded", message: "Hello Alex" });
+  assert.deepEqual(output.result, { status: "succeeded", message: "Hello Alex", via: "chat", voice: null });
   assert.equal(bot.listenerCount("chat"), 0);
   assert.equal(action.annotations?.idempotentHint, false);
-  assert.match(formatSendMessageResult({ status: "succeeded", message: "Hello Alex" }), /echo observed/);
+  assert.match(formatSendMessageResult({ status: "succeeded", message: "Hello Alex", via: "chat", voice: null }), /echo observed/);
+});
+
+test("voice queues the line for the daemon without touching public chat, and remembers the voice", async () => {
+  const sent: string[] = [];
+  const bot = chatBot((_bot, message) => sent.push(message));
+  const outbox = createVoiceOutbox();
+  const action = createSendMessageAction(bot, outbox);
+
+  const first = await new ActionRunner().run(action, { message: "Over here!", via: "voice", voice: "Rachel" });
+  const second = await new ActionRunner().run(action, { message: "Follow me", via: "voice" });
+
+  assert.deepEqual(sent, []);
+  assert.deepEqual(first.result, { status: "succeeded", message: "Over here!", via: "voice", voice: "Rachel" });
+  assert.deepEqual(second.result, { status: "succeeded", message: "Follow me", via: "voice", voice: "Rachel" });
+  const { latestId, utterances } = outbox.since(0);
+  assert.equal(latestId, 2);
+  assert.deepEqual(utterances.map(({ text, voice }) => ({ text, voice })), [
+    { text: "Over here!", voice: "Rachel" },
+    { text: "Follow me", voice: "Rachel" },
+  ]);
+  assert.deepEqual(outbox.since(2).utterances, []);
+});
+
+test("both speaks the line and confirms its public chat echo", async () => {
+  const bot = chatBot((chatBot, message) => chatBot.emit("chat", chatBot.username, message, null, {} as never, null));
+  const outbox = createVoiceOutbox();
+
+  const output = await new ActionRunner().run(createSendMessageAction(bot, outbox), { message: "Hi all", via: "both" });
+
+  assert.deepEqual(output.result, { status: "succeeded", message: "Hi all", via: "both", voice: null });
+  assert.equal(outbox.since(0).utterances[0]?.text, "Hi all");
+});
+
+test("voice fails plainly on a host without a voice outbox", async () => {
+  const bot = chatBot(() => assert.fail("must not chat"));
+
+  const output = await new ActionRunner().run(createSendMessageAction(bot), { message: "Hello", via: "voice" });
+
+  assert.equal(output.result.status, "failed");
+  assert.match("error" in output.result ? output.result.error : "", /VOICE_UNAVAILABLE/);
 });
 
 test("reports a Mineflayer send refusal with action-owned evidence", async () => {

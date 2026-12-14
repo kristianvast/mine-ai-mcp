@@ -1,0 +1,16 @@
+{
+  "title": "Early game mob farm",
+  "description": "A dark spawning tower whose water channels push mobs into a drop shaft and collect bones, arrows, gunpowder, string and experience. Build it high in the air or over the ocean for the best rates.",
+  "tags": [
+    "farm",
+    "mobs",
+    "xp",
+    "bones",
+    "gunpowder",
+    "arrows"
+  ],
+  "author": "Dalinnar",
+  "source": "https://www.minemev.com/p/minemev/e23b02e8-e41b-4317-863a-768a465b992e/",
+  "minecraft_version": "1.21",
+  "notes": "Mostly stone slabs and about 2,000 water source blocks placed with buckets; that is the real work. Build in layer ranges."
+}

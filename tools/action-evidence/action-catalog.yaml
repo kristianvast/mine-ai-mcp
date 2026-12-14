@@ -112,6 +112,8 @@ params:
         food_name: golden_apple
     - action: sleep
       arguments: {}
+    - action: view_first_person
+      arguments: { look_at: { x: 8.5, y: -58.5, z: 4.5 } }
     - action: collect_block
       arguments:
         block_name: oak_log

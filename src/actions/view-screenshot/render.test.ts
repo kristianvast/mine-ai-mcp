@@ -1,9 +1,9 @@
 // Check the public renderer at the decoded image boundary, not at rasterizer internals.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inflateSync } from "node:zlib";
+import { pixels } from "../../test-support/png.js";
 import { renderView } from "./render.js";
-import type { RenderedImage, VoxelCell, VoxelScene } from "./render.js";
+import type { VoxelCell, VoxelScene } from "./render.js";
 
 // The repo's Node types do not declare Bun globals; describe only the method used here.
 declare const Bun: {
@@ -15,24 +15,6 @@ const full = [0, 0, 0, 1, 1, 1] as const;
 const air: VoxelCell = { name: "air", box: null };
 const block = (name: string): VoxelCell => ({ name, box: full });
 const size = { x: 3, y: 3, z: 3 };
-
-function pixels({ png, width, height }: RenderedImage) {
-  const buffer = Buffer.from(png);
-  const chunks: Buffer[] = [];
-  for (let at = 8; at + 12 <= buffer.length;) {
-    const length = buffer.readUInt32BE(at);
-    if (buffer.toString("ascii", at + 4, at + 8) === "IDAT") chunks.push(buffer.subarray(at + 8, at + 8 + length));
-    at += 12 + length;
-  }
-  const stride = 1 + width * 4;
-  const data = inflateSync(Buffer.concat(chunks));
-  assert.equal(data.length, height * stride);
-  for (let y = 0; y < height; y++) assert.equal(data[y * stride], 0);
-  return (x: number, y: number): readonly [number, number, number, number] => {
-    const i = y * stride + 1 + x * 4;
-    return [data[i], data[i + 1], data[i + 2], data[i + 3]];
-  };
-}
 
 function assertStone([r, g, b, a]: ReturnType<ReturnType<typeof pixels>>) {
   assert.ok(r >= 55 && r <= 140 && Math.max(r, g, b) - Math.min(r, g, b) <= 8,

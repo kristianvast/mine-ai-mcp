@@ -1,0 +1,15 @@
+{
+  "title": "Tiny automatic cooked beef farm",
+  "description": "A 5x6x4 cobbled deepslate box that breeds cows and cooks the grown ones with a lava dispenser, dropping cooked beef and leather into a chest. One of the cheapest food farms there is.",
+  "tags": [
+    "farm",
+    "food",
+    "beef",
+    "leather",
+    "animals"
+  ],
+  "author": "青紙星",
+  "source": "https://redenmc.com/litematica/4d02a9f1-e24b-4c84-b496-d17378b82d50",
+  "minecraft_version": "26.x",
+  "notes": "Lead two cows inside after building and put a lava bucket in the dispenser. Feed them wheat to breed."
+}

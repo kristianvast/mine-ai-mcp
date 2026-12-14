@@ -21,6 +21,9 @@ import { registerIncidentCaptureRoute } from "./incident-route.js";
 import { createMinecraftMcpServer } from "./mcp.js";
 import { processNotices, type OperatorNotices } from "./operator-notices.js";
 import { createChatFeed } from "../runtime/chat-feed.js";
+import { addressesUsername } from "../runtime/player-events.js";
+import { createVoiceOutbox } from "../actions/send-message/index.js";
+import { z } from "zod";
 import { attachPaper263Fixes } from "./paper-26-3.js";
 
 const DEBUG_CONNECTION_TIMEOUT_MS = 24 * 60 * 60 * 1_000;
@@ -138,6 +141,11 @@ export interface RuntimeHost extends AsyncDisposable {
   close(): Promise<void>;
 }
 
+const heardSpeechSchema = z.strictObject({
+  speaker: z.string().trim().min(1).max(32),
+  text: z.string().trim().min(1).max(1_000),
+});
+
 /**
  * `notices` receives every line this host writes for its operator, including
  * the bot-data store's lifecycle records, so they keep one route; production
@@ -152,6 +160,7 @@ export async function startRuntimeHost(
   await using resources = new AsyncDisposableStack();
   const { bot, identity } = resources.use(await connectBot(configuration, notices));
   const chatFeed = createChatFeed();
+  const voiceOutbox = createVoiceOutbox();
   let connected = true;
   let running = false;
   let connectionFailure: Error | null = null;
@@ -213,6 +222,7 @@ export async function startRuntimeHost(
       onIncomingMessage: (entry) => {
         chatFeed.record(entry);
       },
+      voiceOutbox,
       onDisconnect: (reason) => connectionEnded(new Error(reason)),
       leaveServer,
       incidents: {
@@ -280,6 +290,29 @@ export async function startRuntimeHost(
     const rawSince = typeof request.query.since === "string" ? Number(request.query.since) : 0;
     const since = Number.isFinite(rawSince) && rawSince > 0 ? Math.floor(rawSince) : 0;
     response.json(chatFeed.since(since));
+  });
+  // The local voice daemon polls what the bot says aloud and posts back what it heard; see voice/PROTOCOL.md.
+  application.app.get("/voice/outgoing", (request, response) => {
+    const rawSince = typeof request.query.since === "string" ? Number(request.query.since) : 0;
+    const since = Number.isFinite(rawSince) && rawSince > 0 ? Math.floor(rawSince) : 0;
+    response.json(voiceOutbox.since(since));
+  });
+  application.app.post("/voice/incoming", (request, response) => {
+    const heard = heardSpeechSchema.safeParse(request.body);
+    if (!heard.success) {
+      response.status(400).json({ error: heard.error.message });
+      return;
+    }
+    const { speaker, text } = heard.data;
+    const entry = chatFeed.record({
+      observedAt: new Date().toISOString(),
+      username: speaker,
+      channel: "voice",
+      message: text,
+      addressed: addressesUsername(text, bot.username),
+      teammate: false,
+    });
+    response.json({ id: entry.id });
   });
   // The highlighter answers its own feed; anything it does not own falls
   // through to the MCP routes untouched.
