@@ -8,7 +8,7 @@ import type { Facts } from "../../../utils/facts.js";
 /** Intent authorizes a quarry; automatic engagement permission does not erase it. */
 export type CombatPurpose =
   /** `quarry` names species an admitted hunt is deliberately pursuing; contact with them is fought, not fled. */
-  | { readonly kind: "automatic"; readonly quarry?: readonly string[] }
+  | { readonly kind: "automatic"; readonly quarry?: readonly string[]; readonly deferred?: readonly number[] }
   | { readonly kind: "pursuit"; readonly targetId: number; readonly minimumHealth: number }
   | { readonly kind: "contact_defence"; readonly targetId: number }
   | { readonly kind: "recovery"; readonly targetId: number | null }
@@ -132,7 +132,11 @@ export function combatResponseExclusions(
 }
 
 export function decideCombatResponse(facts: CombatDecisionFacts, purpose: CombatPurpose): HostileDirective {
-  const { policy, contacts, health, answered } = facts;
+  const { policy, health, answered } = facts;
+  const deferred = purpose.kind === "automatic" ? purpose.deferred : undefined;
+  const contacts = deferred?.length && health >= policy.engage_min_health
+    ? facts.contacts.filter(({ id }) => !deferred.includes(id))
+    : facts.contacts;
   const fightAnswered = (targetId: number) => answered.has("fight") || facts.answeredFights.has(targetId);
   const threats = contacts.map(({ id, name, position, distance }) => ({ id, name, position, distance }));
   const blocked = (why: string): HostileDirective => ({ kind: "constrained", reason: `[COMBAT_CONSTRAINED] ${why}` });

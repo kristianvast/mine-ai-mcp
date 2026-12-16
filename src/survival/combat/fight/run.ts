@@ -2,8 +2,9 @@ import { waitForPhysicsTicks } from "../../../utils/physics-ticks.js";
 import { ProtectedAttackProgress } from "../attack-progress.js";
 import type { FightOutcome } from "../engagement.js";
 import { type CombatExecutionSnapshot } from "../execution.js";
+import { immediateHostileContact } from "../../perception/combat/contact.js";
 import { incomingShieldProjectiles } from "../../perception/combat/shield-projectiles.js";
-import { isHostile } from "../../perception/combat/threats.js";
+import { isHostile, isThreat } from "../../perception/combat/threats.js";
 import { CombatPosition } from "../../positioning/combat/position.js";
 
 import { CoverFight } from "./cover.js";
@@ -52,6 +53,19 @@ export async function runMobFight(
       const tactic = scene.tactics.observe(scene, weapons);
       const effect = await scene.tactics.run(tactic, async () => {
         if (tactic.kind === "recover_footing") { await locomotion.recoverFooting(); return null; }
+        // A retained clearance obligation can keep choosing brace even after
+        // an inactive creeper stops outside reach. End the stalled fight, not
+        // the obligation; a live fuse or an immediate attack still owns defence.
+        const wait = scene.policy.combat.protected_wait_ticks;
+        if (request.automatic && !scene.settled() && scene.execution.progress.inactiveTicks >= wait &&
+            !weapons.projectileDefence()?.imminent &&
+            !scene.perception.read().some(({ entity }) =>
+              isThreat(scene.bot, entity, scene.perception) && immediateHostileContact(scene.bot, entity))) {
+          return {
+            ...scene.result("unreachable"),
+            observation: `Automatic fight made no progress for ${wait} ticks and no immediate attack required defence.`,
+          };
+        }
         if (tactic.kind === "counter_blast") return blast.counter(tactic.targetId);
         if (tactic.kind === "blast_barrier") return blast.barrier(tactic.cell);
         if (tactic.kind === "brace_blast") return blast.brace();

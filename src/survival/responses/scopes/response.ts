@@ -1,6 +1,7 @@
 import type { Bot } from "mineflayer";
 import type { SurvivalPolicy } from "../../policy/contract.js";
 import { recoveryHealth } from "../../policy/combat/health.js";
+import { immediateHostileContact } from "../../perception/combat/contact.js";
 import { responsePermissions } from "../../policy/combat/permissions.js";
 import type { AnsweredScope } from "../../state/answered.js";
 import type { SurvivalResources } from "../../state/resources.js";
@@ -29,9 +30,11 @@ export function responseScope(
         for (let z = -1; z <= 1; z++)
           for (let y = -3; y <= 2; y++) cells.push(bot.blockAt(origin.offset(x, y, z))?.stateId ?? null);
       const items = bot.inventory.items();
+      const target = targetId === undefined ? undefined : bot.entities[targetId];
       return {
         cells,
-        target: targetId === undefined ? null : (bot.entities[targetId]?.position.floored().toString() ?? null),
+        target: target?.position.floored().toString() ?? null,
+        ...(kind === "fight" && { immediateContact: target?.isValid === true && immediateHostileContact(bot, target) }),
         weapons:
           kind === "fight"
             ? items

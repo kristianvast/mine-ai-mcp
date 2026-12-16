@@ -440,6 +440,33 @@ test("claims an idle body for a hostile in contact and records what happened", a
   assert.ok(await until(() => fixture.bot.listenerCount("death") === 2));
 });
 
+test("an unreachable creeper cannot reclaim the body by pacing, but closing to contact rearms defence", async () => {
+  const creeper = hostile(7, "creeper", 5);
+  await using fixture = reflexFixture(async (targetId) => {
+    if (creeper.position.x <= 3) {
+      fixture.bot.emit("entityDead", creeper);
+      return died(targetId);
+    }
+    return { ...died(targetId), kind: "unreachable", attacks: 0, observation: "No supported approach." };
+  });
+  fixture.bot.entities[creeper.id] = creeper;
+  fixture.bot.inventory.items = () => [{ name: "iron_sword", count: 1 } as Item];
+  fixture.tick();
+  assert.ok(await until(() => fixture.recorded().length === 1));
+  assert.deepEqual(fixture.recorded(), ["fight -> target_unreachable"]);
+
+  for (const x of [6, 5, 6, 5]) {
+    creeper.position.x = x;
+    fixture.tick();
+    assert.equal(fixture.runner.status().owner, "idle", "pacing must not preempt another action");
+  }
+
+  creeper.position.x = 3;
+  fixture.tick();
+  assert.ok(await until(() => fixture.recorded().length === 2));
+  assert.deepEqual(fixture.recorded(), ["fight -> target_unreachable", "fight -> target_died"]);
+});
+
 test("a denied reflex claim removes its death listener", async () => {
   await using fixture = reflexFixture(async (targetId) => died(targetId));
   fixture.bot.entities[7] = hostile(7, "zombie", 3);

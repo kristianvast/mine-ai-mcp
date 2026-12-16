@@ -125,6 +125,7 @@ async function fight(
           health: bot.health,
           target: target ? { name: target.name ?? "unknown", defendsOnContact: defendsOnContact(target) } : null,
         }),
+        { automatic: true },
       );
       observeContact();
       result = await pending;

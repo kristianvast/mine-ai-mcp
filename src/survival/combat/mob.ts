@@ -112,6 +112,7 @@ export async function runMobEngagement(
             minimumHealth: defending ? 0 : minimumHealth,
             signal,
             ownerSignal: signal,
+            automatic: options.automatic,
             ground: options.ground,
           },
           protectedProgress,

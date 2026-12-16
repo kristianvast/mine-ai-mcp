@@ -12,6 +12,7 @@ import { BodyAbort } from "../../session/abort.js";
 import { observeCombatDecision } from "../combat/observation.js";
 import type { ReflexDriver } from "../control/driver.js";
 import { incomingFireball } from "../perception/combat/fireball.js";
+import { immediateHostileContact } from "../perception/combat/contact.js";
 import { HOSTILE_OBSERVATION_RANGE, isHostile, observeHostileContact } from "../perception/combat/threats.js";
 import { combatDecisionEvidence, decideCombatResponse } from "../policy/combat/decision.js";
 
@@ -54,6 +55,9 @@ export function attachHostileReflex(
   const policy = controller.policy;
   const { resolvedIds, attackerIds } = perception;
   const encounterThreats = new Set<number>();
+  // Unlike a failed route premise, a deferred encounter is not rearmed by
+  // the same out-of-reach mob pacing across block boundaries.
+  let deferred = new WeakSet<Bot["entity"]>();
   let activeResponse: HostileResponse["kind"] | null = null;
   let responseRevision = policy.snapshot().revision;
   let previousPolicy = policy.combat;
@@ -78,6 +82,7 @@ export function attachHostileReflex(
   };
 
   const unsubscribePolicy = policy.onChange(async (snapshot) => {
+    if (responsePolicyChanged(previousPolicy, policy.combat, "fight")) deferred = new WeakSet();
     const changed = activeResponse && (
       responsePolicyChanged(previousPolicy, policy.combat, activeResponse) ||
       (activeResponse === "hide" && !isDeepStrictEqual(previousFood, policy.food))
@@ -95,6 +100,7 @@ export function attachHostileReflex(
   };
   const resetPolicy = () => {
     encounterThreats.clear();
+    deferred = new WeakSet();
     transition(policy.reset("Death or dimension change; defaults restored."));
   };
   bot.on("death", resetPolicy);
@@ -105,6 +111,10 @@ export function attachHostileReflex(
     resetPolicy();
   };
   bot.on("game", dimensionChanged);
+  const rearmAfterHit: BotEvents["entityHurt"] = (entity, source) => {
+    if (entity.id === bot.entity.id && source) deferred.delete(source);
+  };
+  bot.on("entityHurt", rearmAfterHit);
 
   const registration = driver.register({
     name: HOSTILE_REFLEX,
@@ -140,7 +150,14 @@ export function attachHostileReflex(
         unreachableIds: context.unreachableIds,
         blockedResponses: new Set(blocked.keys()),
       });
-      const purpose = { kind: "automatic", quarry: policy.quarry } as const;
+      const deferredIds = facts.contacts.flatMap(({ id }) => {
+        const target = bot.entities[id];
+        if (!target || !deferred.has(target)) return [];
+        if (!immediateHostileContact(bot, target)) return [id];
+        deferred.delete(target);
+        return [];
+      });
+      const purpose = { kind: "automatic", quarry: policy.quarry, deferred: deferredIds } as const;
       const directive = decideCombatResponse(facts, purpose);
       const prepareShield = policy.combat.shield && !holdsShield(bot) &&
         !bot.usingHeldItem && !bot.currentWindow && bot.inventory.items().some((item) => item.name === "shield") &&
@@ -296,6 +313,10 @@ export function attachHostileReflex(
           };
         if (signal.aborted && settlement.kind !== "failed")
           return { ...settlement, kind: "cancelled", reason: message(signal.reason) };
+        if (settlement.physical?.response === "fight" && settlement.physical.result.kind === "unreachable") {
+          const target = bot.entities[settlement.physical.result.targetId];
+          if (target?.isValid && !immediateHostileContact(bot, target)) deferred.add(target);
+        }
         for (const id of evidence.killedTargetIds) {
           resolvedIds.add(id);
           attackerIds.delete(id);
@@ -323,6 +344,7 @@ export function attachHostileReflex(
         unsubscribePolicy();
         bot.off("death", resetPolicy);
         bot.off("game", dimensionChanged);
+        bot.off("entityHurt", rearmAfterHit);
         await registration[Symbol.asyncDispose]();
         await controller.stop("hostile contact observer closed");
       })()),

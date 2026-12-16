@@ -57,6 +57,8 @@ export type CombatDecision =
   | { readonly kind: "retarget"; readonly from: number; readonly to: number };
 
 export interface EngageOptions {
+  /** Automatic defence may return the body when the fight has stalled without immediate danger. */
+  readonly automatic?: boolean;
   /** Where the pursuing request began: a quarry gone down to a lava shore below it is not followed. */
   readonly ground?: Position3;
 }

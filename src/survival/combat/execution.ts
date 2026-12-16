@@ -72,6 +72,7 @@ export class CombatExecution {
 
   tick(): void {
     this.#ticks++;
+    this.progress.tick();
     this.#phaseHistory[this.#phase] = (this.#phaseHistory[this.#phase] ?? 0) + 1;
   }
 

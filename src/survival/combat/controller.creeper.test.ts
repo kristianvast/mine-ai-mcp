@@ -4,11 +4,59 @@ import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
 import { Vec3 } from "vec3";
 import type { NavigationRuntime } from "../../navigation/index.js";
+import { ActionRunner } from "../../runner/action-runner.js";
 import { createTestCombatController as createCombatController } from "../../test-support/combat.js";
+import { ReflexDriver } from "../control/driver.js";
+import { CombatPerception } from "../perception/combat/observations.js";
+import { attachHostileReflex } from "../reflexes/hostile.js";
 import { retreatFromCreepers } from "./fight/creeper-retreat.js";
 import { combatFixture, navigationFixture, stopCombatFixtureClocks, type Entity } from "./controller.test-support.js";
 
 afterEach(stopCombatFixtureClocks);
+
+for (const name of ["creeper", "phantom"] as const) {
+  test(`automatic combat releases the body when an out-of-reach ${name} stops making contact`, async () => {
+    const fixture = combatFixture(["iron_sword", "shield"], { targetDistance: name === "creeper" ? 2 : 6 });
+    const { bot, target, script, clock } = fixture;
+    target.name = name;
+    target.kind = "Hostile mobs";
+    // The bot can hit down the notch but cannot retreat sideways or backwards.
+    bot.blockAt = ((p: Vec3) => ({
+      name: p.y < 64 || p.x < 0 || Math.abs(p.z) >= 1 ? "stone" : "air",
+      boundingBox: p.y < 64 || p.x < 0 || Math.abs(p.z) >= 1 ? "block" : "empty",
+    })) as Bot["blockAt"];
+    script.onAttack = () => { target.position.x = 5; };
+    const navigation = navigationFixture();
+    const runner = new ActionRunner();
+    using perception = new CombatPerception(bot);
+    await using driver = new ReflexDriver(bot, runner);
+    const controller = createCombatController(bot, navigation, perception, undefined, driver);
+    await using reflex = attachHostileReflex(bot, driver, navigation, controller, perception);
+    const limit = controller.policy.combat.protected_wait_ticks;
+    let finalPhase: string | undefined;
+    let verdict: string | null = null;
+    controller.onDecision((event) => {
+      if (event.kind === "engagement" && event.state === "ended") verdict = event.outcome;
+    });
+    const settled = new Promise<ReturnType<typeof runner.status>["owner"]>((resolve) => {
+      driver.onTransition((transition) => {
+        if (transition.kind === "outcome") resolve(runner.status().owner);
+      });
+      script.onWait = () => {
+        if (clock.tick === limit + 60) {
+          finalPhase = controller.execution()?.phase;
+          resolve(runner.status().owner);
+        }
+      };
+    });
+
+    assert.equal(await settled, "idle", `the body is still owned in combat phase ${finalPhase}`);
+    assert.equal(verdict, "unreachable");
+    assert.equal(reflex.activeResponse(), null);
+    assert.equal(fixture.directAttacks.count, name === "creeper" ? 1 : 0);
+    assert.equal(bot.usingHeldItem, false, "item use is released before handoff");
+  });
+}
 
 test("hits a creeper sprinting and sprints clear of its fuse instead of waiting a cooldown beside it", async () => {
   const fixture = combatFixture(["iron_sword", "shield"]);

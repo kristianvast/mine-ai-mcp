@@ -41,7 +41,7 @@ export const combatPolicySchema = z.strictObject({
     .int()
     .positive()
     .describe(
-      "Physics ticks without confirmed quarry damage before abandoning a fighting refuge. Recovery pauses this window.",
+      "Physics ticks without confirmed quarry damage before abandoning a fighting refuge (paused during recovery). Also bounds an automatic fight without progress or immediate danger.",
     ),
   enderman_wait_ticks: z
     .number()

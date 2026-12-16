@@ -39,6 +39,7 @@ export interface FightRequest {
   readonly signal: AbortSignal;
   readonly ownerSignal: AbortSignal;
   readonly minimumHealth: number;
+  readonly automatic?: boolean;
   /** Where a pursuing request began; see EngageOptions. */
   readonly ground?: Position3;
 }

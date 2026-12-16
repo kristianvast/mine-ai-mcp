@@ -1,6 +1,8 @@
 import { meleeDistance, waitingForDescendingCube, MELEE_RANGE } from "./reach.js";
 import type { Bot } from "mineflayer";
-import { meleeImminent } from "./observations.js";
+import { hasExposedBody } from "../../../world/entity-visibility.js";
+import { CREEPER_CLEARANCE, isCreeper, isSwelling } from "./creepers.js";
+import { isWindingUpAtBot, meleeImminent } from "./observations.js";
 
 type Entity = Parameters<Bot["attack"]>[0];
 
@@ -74,4 +76,11 @@ export function inDefensiveContact(bot: Bot, entity: Entity, now = performance.n
     waitingForDescendingCube(bot, entity) ||
     (tracked && meleeImminent(bot, entity))
   );
+}
+
+/** Current attack evidence, not just a hostile standing in observation range. */
+export function immediateHostileContact(bot: Bot, entity: Entity): boolean {
+  if (isCreeper(entity) && isSwelling(bot, entity) &&
+      entity.position.distanceTo(bot.entity.position) <= CREEPER_CLEARANCE) return true;
+  return hasExposedBody(bot, entity) && (inDefensiveContact(bot, entity) || isWindingUpAtBot(bot, entity));
 }

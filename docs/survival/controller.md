@@ -134,6 +134,18 @@ awaits complete physical effects. Repeated hold ticks preserve phase duration;
 nested effects restore the surrounding phase. Navigation never restarts merely
 because another physics tick arrives.
 
+Automatic fights release the body as `unreachable` at a tactic boundary after
+`combat.protected_wait_ticks` without observed progress, unless an immediate
+attack, active nearby fuse, or footing recovery still needs defence. Confirmed
+quarry damage or a new route, attack-position, or protection milestone renews
+that window; raising the shield again or changing phases does not. Releasing
+the body does not erase pending blast clearance.
+
+An unreachable hostile outside immediate contact does not reclaim a healthy
+bot's body just by pacing into a new block cell. Actual contact or a new attack
+can rearm defence, and a relevant combat policy edit can allow a new attempt.
+Low-health protection and deliberate hunts still make their own decisions.
+
 A guarded approach walks to preserve shield use. Contact, a relevant volley,
 another attacker or an external impulse can return control from navigation to
 combat. Approach goals use actual melee or bow feasibility; a request for safer

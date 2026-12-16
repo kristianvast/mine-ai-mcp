@@ -30,6 +30,8 @@ export class CombatProgress {
   readonly #id = randomUUID();
   readonly #startedAt: number;
   #lastAdvanceAt: number;
+  #ticks = 0;
+  #lastAdvanceTick = 0;
   #lastProgress: string | null = null;
   #state: CombatProgressSnapshot["state"] = "advancing";
   #reported: "waiting" | "stall" | null = null;
@@ -47,6 +49,9 @@ export class CombatProgress {
   constructor(atMs = Date.now()) {
     this.#startedAt = this.#lastAdvanceAt = atMs;
   }
+
+  get inactiveTicks(): number { return this.#ticks - this.#lastAdvanceTick; }
+  tick(): void { this.#ticks++; }
 
   milestone(kind: "route_step" | "attack_position" | "protection", identity: string, atMs = Date.now()): void {
     const key = `${kind}:${identity}`;
@@ -68,6 +73,7 @@ export class CombatProgress {
 
   #advance(reason: string, atMs: number): void {
     this.#lastAdvanceAt = atMs;
+    this.#lastAdvanceTick = this.#ticks;
     this.#lastProgress = reason;
     this.#healthAtAdvance = this.#health;
     this.#changed = true;
