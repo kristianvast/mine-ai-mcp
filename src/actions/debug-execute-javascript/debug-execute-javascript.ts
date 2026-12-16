@@ -94,6 +94,11 @@ export async function executeDebugJavaScript(
       console: capture.console,
       scriptDirs,
       stop: stop.signal,
+      act: async () => ({
+        state: "refused",
+        code: "PROGRAM_FOREGROUND_HELD",
+        error: "debug_execute_javascript already holds the foreground. Use daemon_start to call host actions with act().",
+      }),
     });
     const value = await untilStopped(running, stop.signal);
     return {

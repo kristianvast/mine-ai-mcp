@@ -10,9 +10,9 @@ export const MAX_RUNNING_DAEMONS = 8;
 export const DAEMON_LOG_LINES = 40;
 
 export const DAEMON_START_DESCRIPTION =
-  `Start a background JavaScript daemon that keeps running between turns until it returns, throws, is stopped, or the bot disconnects. It runs with the same scope as debug_execute_javascript (bot, Vec3, console, args, lib, sleep) but does not hold the foreground: your other actions run at the same time and share the same body, so a daemon that moves, digs or places while you also act will fight you. Give exactly one of code or script (a saved script name). Loop with \`while (true) { ...; await sleep(ms); }\`. At most ${MAX_RUNNING_DAEMONS} run at once; read their console with daemon_list.`;
+  `Start a background JavaScript daemon that keeps running between turns until it returns, throws, is stopped, or the bot disconnects. Scope: bot, Vec3, console, args, lib, sleep, and act. Prefer \`await act(toolName, input)\` for typed host actions such as collect_block and navigate. Use the tool's normal arguments (rationale optional; no MCP wait or submission fields). Check \`reply.output.result.status\` when \`reply.state === "settled"\`, or \`reply.code\` on refusal (for example ACTION_BUSY). Each foreground act holds the body only for that action and can be interrupted by survival reflexes; raw bot calls do not arbitrate ownership. Give exactly one of code or script (a saved script name). Loop with \`while (true) { ...; await sleep(ms); }\`. At most ${MAX_RUNNING_DAEMONS} run at once; read their console with daemon_list.`;
 export const DAEMON_STOP_DESCRIPTION =
-  "Stop a running background daemon by name. It ends at its next bot call or sleep, and any dig it started is stopped.";
+  "Request that a background daemon stop by name. This cancels its in-flight act call, if any, and prevents further bot calls or sleeps. Check daemon_list for the terminal status after cleanup.";
 export const DAEMON_LIST_DESCRIPTION =
   "List background daemons, running and recently ended, with their status, return value or error, and their latest console lines.";
 

@@ -82,6 +82,7 @@ function published(
       strongholdEyeFlights: {} as never,
       combat: { policy: { declareQuarry() {}, reserveArrows() {} } } as never,
       observeStatusActivity: () => ({}) as never,
+      daemons: {} as never,
       ...(screenshotDir !== undefined && { screenshotDir }),
     },
     options,

@@ -100,6 +100,7 @@ test(`the complete production catalogue defaults to equivalent reference schemas
     budgets: {} as never, frontier: {} as never, navigation: {} as never, strongholdEyeFlights: {} as never,
     combat: { policy: { declareQuarry() {}, reserveArrows() {} } } as never,
     observeStatusActivity: () => { throw new Error("Catalogue test cannot execute actions"); },
+    daemons: {} as never,
     screenshotDir: "/tmp/catalogue-test-screenshots",
   }, { debugExecuteJavaScript });
   const runner = new ActionRunner();

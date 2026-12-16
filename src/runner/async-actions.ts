@@ -204,6 +204,30 @@ export class AsyncActions {
     };
   }
 
+  /** An in-process caller owns both the execution's cancellation and its final read. */
+  async runToSettlement(action: Action, input: unknown, call: {
+    readonly requestId: number;
+    readonly rationale: string;
+    readonly signal: AbortSignal;
+  }): Promise<WaitOutcome> {
+    const { requestId, rationale, signal } = call;
+    signal.throwIfAborted();
+    const submitted = this.submit(action, input, { submission_id: randomUUID() }, requestId, rationale);
+    if (submitted.state === "refused") return submitted;
+
+    const { actionId } = submitted;
+    const cancel = () => this.cancel(actionId, reason(signal.reason));
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      if (signal.aborted) cancel();
+      await this.settled();
+      // Retrieve even after cancellation, or the next submission would owe this result.
+      return await this.wait(actionId, 0);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+
   cancel(actionId: string, reason: string) {
     const retained = this.#records.get(actionId);
     if (!retained) return refused("ACTION_NOT_FOUND", "No execution with this action ID exists for this bot.");

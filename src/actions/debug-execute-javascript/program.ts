@@ -30,6 +30,8 @@ export interface ScriptLibrary {
 }
 
 type Sleep = (ms: number) => Promise<void>;
+type ProgramAction = (name: string, input?: unknown) => Promise<unknown>;
+export type DispatchProgramAction = (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 type Program = (
   bot: Bot,
   Vec3Constructor: typeof Vec3,
@@ -37,6 +39,7 @@ type Program = (
   args: unknown,
   lib: ScriptLibrary,
   sleep: Sleep,
+  act: ProgramAction,
 ) => Promise<unknown>;
 type AsyncFunctionConstructor = new (...argumentsAndBody: string[]) => Program;
 
@@ -50,6 +53,7 @@ export interface ProgramScope {
   /** Searched in order, so a bot's own script shadows a shared one of the same name. */
   readonly scriptDirs: readonly string[];
   readonly stop: AbortSignal;
+  readonly act: DispatchProgramAction;
 }
 
 const SCRIPT_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -156,9 +160,14 @@ export function runProgram(code: string, sourceName: string, scope: ProgramScope
     "args",
     "lib",
     "sleep",
+    "act",
     `"use strict";\n${code}\n//# sourceURL=${sourceName}`,
   );
-  return program(guardedBot(scope.bot, scope.stop), Vec3, scope.console, args, lib, abortableSleep(scope.stop));
+  const act: ProgramAction = async (name, input) => {
+    scope.stop.throwIfAborted();
+    return scope.act(name, input, scope.stop);
+  };
+  return program(guardedBot(scope.bot, scope.stop), Vec3, scope.console, args, lib, abortableSleep(scope.stop), act);
 }
 
 /**

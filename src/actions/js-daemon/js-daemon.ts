@@ -9,7 +9,7 @@ import { formatWithOptions } from "node:util";
 import type { Bot } from "mineflayer";
 import { defineAction } from "../action.js";
 import { INSPECT_OPTIONS, render, renderError } from "../debug-execute-javascript/debug-execute-javascript.js";
-import { readScript, runProgram, untilStopped, type ProgramConsole } from "../debug-execute-javascript/program.js";
+import { readScript, runProgram, untilStopped, type DispatchProgramAction, type ProgramConsole } from "../debug-execute-javascript/program.js";
 import {
   DAEMON_LIST,
   DAEMON_LIST_DESCRIPTION,
@@ -67,6 +67,11 @@ export function createDaemons(
   bot: Bot,
   scriptDirs: readonly string[],
   onEnd: (snapshot: DaemonSnapshot) => void = logEnd,
+  host?: {
+    readonly act: DispatchProgramAction;
+    /** A raw program must not stop another request's dig during daemon cleanup. */
+    readonly stopIdleDigging: () => void;
+  },
 ): Daemons {
   const daemons = new Map<string, Daemon>();
   let watchingDisconnect = false;
@@ -116,19 +121,38 @@ export function createDaemons(
       };
       daemons.delete(request.name);
       daemons.set(request.name, daemon);
+      const actions = new Set<Promise<unknown>>();
+      const act: DispatchProgramAction = async (name, input, signal) => {
+        if (!host) return { state: "refused", code: "PROGRAM_ACTION_UNAVAILABLE", error: "No host action dispatcher is configured." };
+        const running = host.act(name, input, signal);
+        actions.add(running);
+        const finished = () => actions.delete(running);
+        void running.then(finished, finished);
+        return running;
+      };
+      const settleActions = async () => {
+        daemon.stop.abort(new Error("The daemon program ended."));
+        await Promise.allSettled(actions);
+      };
       const program = runProgram(
         source?.code ?? request.code ?? "",
         source?.file ?? `daemon-${request.name}.js`,
-        { bot, console: ringConsole(() => daemon), scriptDirs, stop: daemon.stop.signal },
+        { bot, console: ringConsole(() => daemon), scriptDirs, stop: daemon.stop.signal, act },
         request.args,
       );
       untilStopped(program, daemon.stop.signal).then(
-        (value) => end(daemon, "finished", { value: render(value) }),
-        (cause) => {
-          if (!daemon.stop.signal.aborted) return end(daemon, "failed", { error: renderError(cause) });
-          // Movement keys the daemon held are released by the next action's body preparation; digging is not.
-          bot.stopDigging();
-          end(daemon, "stopped", { error: renderError(daemon.stop.signal.reason) });
+        async (value) => {
+          await settleActions();
+          end(daemon, "finished", { value: render(value) });
+        },
+        async (cause) => {
+          const stopped = daemon.stop.signal.aborted;
+          if (stopped) {
+            if (host) host.stopIdleDigging();
+            else bot.stopDigging();
+          }
+          await settleActions();
+          end(daemon, stopped ? "stopped" : "failed", { error: renderError(stopped ? daemon.stop.signal.reason : cause) });
         },
       );
       return daemon.snapshot;

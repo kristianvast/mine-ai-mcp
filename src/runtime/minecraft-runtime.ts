@@ -3,7 +3,7 @@ import type { Bot } from "mineflayer";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { type Action, type ActionOutput, type ActionResult, actionSqlQueries, createActions, type LeaveServer, StrongholdEyeFlights } from "../actions/index.js";
+import { type Action, type ActionOutput, type ActionResult, actionSqlQueries, createActions, createDaemons, type DaemonSnapshot, type Daemons, type LeaveServer, StrongholdEyeFlights } from "../actions/index.js";
 import { AsyncActions, ExecutionStore } from "../runner/async-actions.js";
 import {
   readRequestIncidents,
@@ -57,6 +57,7 @@ import type { VoiceOutbox } from "../actions/send-message/index.js";
 import { snapshotTools } from "../world/tool-tiers.js";
 import type { ActionRunnerStatus } from "../session/body-owner.js";
 import { CombatPerception } from "../survival/perception/combat/observations.js";
+import { createProgramActionDispatch } from "./program-actions.js";
 
 export interface MinecraftRuntimeOptions {
   readonly botData: SqlBotDataOptions;
@@ -102,6 +103,8 @@ export interface MinecraftRuntimeStatus extends ActionRunnerStatus {
   readonly survivalPolicy: import("../survival/policy/contract.js").PolicySnapshot;
   readonly incidents: ReturnType<ReturnType<typeof observeIncidents>["status"]>;
   readonly frontier: SessionFrontierStatus;
+  /** Background programs, running and recently ended, so a supervisor can wake its model when one stops. */
+  readonly daemons: DaemonSnapshot[];
   readonly botData: {
     readonly persistence: "persistent" | "temporary";
     readonly scope: BotDataScopeKind;
@@ -178,6 +181,7 @@ class AttachedMinecraftRuntime implements MinecraftRuntime {
     private readonly connectionLost: (reason: string) => void,
     private readonly combat: CombatController,
     private readonly survival: SurvivalObserver,
+    private readonly daemons: Daemons,
   ) {
     this.#bot = bot;
     this.#botData = botData;
@@ -276,6 +280,7 @@ class AttachedMinecraftRuntime implements MinecraftRuntime {
         : null,
       survivalPolicy: this.policy.snapshot(),
       frontier: this.#frontier.status(),
+      daemons: this.daemons.list(),
       incidents: this.incidents.status(),
       botData: {
         persistence: this.#botData.location.kind,
@@ -449,8 +454,15 @@ export async function createMinecraftRuntime(
   resources.defer(() => {
     bot.off("game", retireWorld);
   });
+  const daemons = createDaemons(bot, options.scriptDirs ?? [], undefined, {
+    act: (name, input, signal) => dispatchProgramAction(name, input, signal),
+    stopIdleDigging: () => {
+      if (!runner.status().busy) bot.stopDigging();
+    },
+  });
   const actions = createActions(
     {
+      daemons,
       budgets: reflexes.budgets,
       bot,
       botData,
@@ -489,7 +501,7 @@ export async function createMinecraftRuntime(
   );
   resources.use(attachHungerReflex(bot, reflexes, combat, combat.policy));
 
-  return new AttachedMinecraftRuntime(
+  const runtime = new AttachedMinecraftRuntime(
     bot,
     botData,
     options.botData.identity.scope.kind,
@@ -503,5 +515,8 @@ export async function createMinecraftRuntime(
     connectionLost,
     combat,
     survival,
+    daemons,
   );
+  const dispatchProgramAction = createProgramActionDispatch(runtime);
+  return runtime;
 }

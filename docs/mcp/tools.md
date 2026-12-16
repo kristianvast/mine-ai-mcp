@@ -933,10 +933,56 @@ foreground action slot. Defined in
 
 Use `debug_execute_javascript` to run raw JavaScript against the live Mineflayer
 instance when standard tools cannot achieve the task. The argument is `code`,
-containing an asynchronous function body with `bot`, `Vec3`, and `console` in
-scope. Success proves the code evaluated and returned inspectable text within
+containing an asynchronous function body with `bot`, `Vec3`, `console`, `args`,
+`lib`, `sleep`, and `act` in scope. `act` returns a `PROGRAM_FOREGROUND_HELD`
+refusal here (including inside `lib`): the debug request already holds the
+body, and the runner cannot admit a second request under it without breaking
+reflex handoff and cleanup. Use `daemon_start` for programs that call host
+actions. Success proves the code evaluated and returned inspectable text within
 output size limits. Defined in
 [src/actions/debug-execute-javascript/contract.ts](../../src/actions/debug-execute-javascript/contract.ts).
+
+### `daemon_start`, `daemon_list`, and `daemon_stop`
+
+Start a named background program with `code` or a saved `script`, and optional
+`args`. Saved scripts invoked through `lib(name, args)` inherit the caller's
+`act` and stop signal. Each `await act(toolName, input)` uses a registered MCP
+tool name and its normal input schema. `rationale` is optional and filled in
+when omitted. Do not pass `submission_id`, `wait_timeout_ms`, or `response_format`.
+
+The call waits for `{ state: "settled", output }`, with `output.result.status`
+and the action's evidence fields. Foreground results include their action ID.
+An invalid input or unavailable action returns `{ state: "refused", code,
+error }`. A foreground call uses the same admission and survival/reflex path
+as an MCP call. It does not queue: if the model, another daemon, or a reflex
+owns the body, it returns `ACTION_BUSY` immediately. An unread foreground
+result can also block admission (`RESULT_NOT_RETRIEVED`); the daemon retrieves
+its own results automatically. If foreground result persistence fails,
+`storage_failed` still includes the observed `output` and an `error`.
+
+For example, collect stone and walk to a known depot after each full batch:
+
+```js
+while (true) {
+  const mined = await act("collect_block", { block_name: "stone", count: 64 });
+  if (mined.state === "refused" && mined.code === "ACTION_BUSY") {
+    await sleep(1000);
+    continue;
+  }
+  if (mined.state !== "settled" || mined.output.result.status !== "succeeded") return mined;
+  const trip = await act("navigate", args.depot); // { x, y, z }
+  if (trip.state !== "settled" || trip.output.result.status !== "succeeded") return trip;
+  await sleep(1000);
+}
+```
+
+`daemon_stop` cancels the daemon's own in-flight action and waits for its
+release before `daemon_list` reports the daemon as stopped. It does not cancel
+the model's action or a survival reflex. Raw `bot` calls still bypass body
+arbitration; prefer `act` for body work. `daemon_*`, `debug_*`, and
+`leave_server` are reserved for supervising programs or the session itself.
+`wait_for_action` and `cancel_foreground_action` are MCP lifecycle tools; `act`
+already waits and handles cancellation. `send_message` is available.
 
 ### `barter`
 

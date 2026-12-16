@@ -40,6 +40,15 @@ test("returns the debug stack and prior console output when the program throws",
   }
 });
 
+test("foreground JavaScript receives an act refusal directing it to a daemon", async () => {
+  const result = await executeDebugJavaScript(botFixture({ position: new Vec3(0.5, 60, 0.5) }), {
+    code: "const reply = await act('navigate', { x: 1, y: 60, z: 0 }); return `${reply.state}:${reply.code}: ${reply.error}`;",
+    timeout_ms: 5_000,
+  });
+  assert.equal(result.status, "succeeded");
+  assert.match(result.execution.value, /refused:PROGRAM_FOREGROUND_HELD:.*Use daemon_start/);
+});
+
 /**
  * A bot whose waitForTicks yields to the timer queue, as the real one does, and
  * that resolves `ended` when the program's finally block runs.

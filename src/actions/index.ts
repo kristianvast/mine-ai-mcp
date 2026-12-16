@@ -5,7 +5,6 @@
 import { createDiscardedItems } from "../world/watchers/discarded-items.js";
 import type { Action } from "./action.js";
 import { ACTION_CATALOG, type ActionDependencies } from "./catalog.js";
-import { createDaemons } from "./js-daemon/js-daemon.js";
 
 export type { ActionDependencies } from "./catalog.js";
 
@@ -19,7 +18,6 @@ export function createActions(dependencies: ActionDependencies, options: ActionC
   const shared = {
     ...dependencies,
     discarded: createDiscardedItems(),
-    daemons: createDaemons(dependencies.bot, dependencies.scriptDirs ?? []),
   };
   const actions: Action[] = ACTION_CATALOG.filter(
     (entry) =>

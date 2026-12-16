@@ -13,7 +13,7 @@ import { defineAction, actionResultSchema } from "../actions/action.js";
 import { readRecentEventsResultSchema } from "../actions/read-recent-events/contract.js";
 import { ExecutionScope } from "../execution/execution-scope.js";
 import { CombatExecution, combatExecutionSnapshotSchema } from "../survival/combat/execution.js";
-import { deferred } from "../test-support/async.js";
+import { deferred, nextTurn } from "../test-support/async.js";
 import { botFixture } from "../test-support/bot.js";
 import { fakeCombat } from "../test-support/hunt-mob.js";
 import { createMinecraftRuntime } from "./minecraft-runtime.js";
@@ -58,6 +58,87 @@ function runtimeBot(controlStates: boolean[] = [], rejectedListener?: string): B
   bot.chat = (message) => bot.emit("chat", bot.username, message, null, {} as never, null);
   return bot;
 }
+
+test("a daemon library script validates inputs and awaits sequential typed host results", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "daemon-act-test-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(path.join(directory, "jump.js"), "return act('raw_action', { operation: 'control', state: 'jump', ticks: args.ticks });");
+  const controls: boolean[] = [];
+  const bot = runtimeBot(controls);
+  await using runtime = await createMinecraftRuntime(bot, {
+    botData: temporaryStorage("daemon-act"), createCombatController: () => fakeCombat,
+    debugExecuteJavaScript: true, scriptDirs: [directory],
+  });
+  const start = runtime.actions.find((action) => action.name === "daemon_start");
+  assert.ok(start);
+  await runtime.run(start, {
+    name: "scripted",
+    code: `
+      const bad = await lib('jump', { ticks: 0 });
+      const jump = await lib('jump', { ticks: 1 });
+      const chat = await act('send_message', { message: 'Jumped!', via: 'chat', rationale: 'Report the jump.' });
+      return [bad.code, jump.state, jump.output.result.status, jump.output.result.operation, chat.output.result.status];
+    `,
+  });
+  assert.deepEqual(controls, [true], "only the valid call may hold the control");
+  assert.equal(runtime.status().foreground.active?.action, "raw_action");
+  assert.equal(runtime.status().daemons[0]?.status, "running");
+  bot.emit("physicsTick");
+  await nextTurn();
+  assert.deepEqual(controls, [true, false]);
+  assert.equal(runtime.status().daemons[0]?.value, "[ 'INVALID_ARGUMENTS', 'settled', 'succeeded', 'control', 'succeeded' ]");
+  assert.equal(runtime.status().foreground.awaitingResult, null);
+  assert.equal(runtime.recentCalls().find((call) => call.action === "send_message")?.rationale, "Report the jump.");
+});
+
+test("a daemon gets an immediate busy refusal while a model action owns the body", async () => {
+  const controls: boolean[] = [];
+  const bot = runtimeBot(controls);
+  await using runtime = await createMinecraftRuntime(bot, {
+    botData: temporaryStorage("daemon-busy"), createCombatController: () => fakeCombat, debugExecuteJavaScript: true,
+  });
+  const start = runtime.actions.find((action) => action.name === "daemon_start");
+  const raw = runtime.actions.find((action) => action.name === "raw_action");
+  assert.ok(start && raw);
+  const input = { operation: "control", state: "jump", ticks: 1 };
+  const model = runtime.asyncActions.submit(raw, input, { submission_id: "model-jump" }, 1);
+  assert.equal(model.state, "accepted");
+  if (model.state !== "accepted") return;
+  await runtime.run(start, {
+    name: "busy",
+    code: "const r = await act('raw_action', args); return [r.state, r.code, r.activeActionId];",
+    args: input,
+  });
+  await nextTurn();
+  assert.equal(runtime.status().daemons[0]?.status, "finished");
+  assert.equal(runtime.status().daemons[0]?.value, `[ 'refused', 'ACTION_BUSY', '${model.actionId}' ]`);
+  assert.deepEqual(controls, [true]);
+  bot.emit("physicsTick");
+  assert.equal((await runtime.asyncActions.wait(model.actionId, 1000)).state, "settled");
+});
+
+test("daemon_stop cancels the admitted act, drains cleanup, and retrieves its result", async () => {
+  const controls: boolean[] = [];
+  const bot = runtimeBot(controls);
+  await using runtime = await createMinecraftRuntime(bot, {
+    botData: temporaryStorage("daemon-cancel"), createCombatController: () => fakeCombat, debugExecuteJavaScript: true,
+  });
+  const start = runtime.actions.find((action) => action.name === "daemon_start");
+  const stop = runtime.actions.find((action) => action.name === "daemon_stop");
+  assert.ok(start && stop);
+  await runtime.run(start, {
+    name: "cancel",
+    code: "await act('raw_action', { operation: 'control', state: 'jump', ticks: 40 });",
+  });
+  assert.deepEqual(controls, [true]);
+  await runtime.run(stop, { name: "cancel" });
+  await nextTurn();
+  assert.equal(runtime.status().daemons[0]?.status, "stopped");
+  assert.deepEqual(controls, [true, false], "the action must release the control without any physics ticks");
+  assert.equal(runtime.status().foreground.active, null);
+  assert.equal(runtime.status().foreground.awaitingResult, null);
+  assert.equal(runtime.recentCalls().find((call) => call.action === "raw_action")?.status, "cancelled");
+});
 
 test("completed combat decisions are retained without a physics sample and unsubscribe on close", async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "combat-decision-test-"));
@@ -296,6 +377,7 @@ test("the Minecraft runtime owns frontier attachment and its action catalog", as
       activeAction: null,
       owner: "idle",
       frontier: { observedChunks: 0, pendingChunks: 0, error: null },
+      daemons: [],
       botData: { persistence: "temporary", scope: "bot", file: null, diagnostics: runtime.status().botData.diagnostics },
     },
   );

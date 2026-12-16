@@ -159,14 +159,14 @@ export interface ActionDependencies {
   readonly screenshotDir?: string;
   /** Present only under a host that serves spoken lines to the local voice daemon. */
   readonly voiceOutbox?: VoiceOutbox;
+  /** Background programs, shared by the start, stop and list actions and reported by the runtime's status. */
+  readonly daemons: Daemons;
 }
 
 /** What one `createActions` call shares between its factories, beside the host's dependencies. */
 export interface CatalogDependencies extends ActionDependencies {
   /** The dropper records what it threw away and the hunt's sweep reads the same set. */
   readonly discarded: DiscardedItems;
-  /** Background programs, shared by the start, stop and list actions. */
-  readonly daemons: Daemons;
 }
 
 export interface CatalogEntry {
